@@ -29,6 +29,10 @@ FULLY_PERSONAL = 7               # with this many days, the profile expectation 
 PRIOR_WEIGHT = 3                 # the profile expectation counts like this many days
 MIN_DAYS = MIN_BASELINE_DAYS     # personal-only metrics need this many days
 LOW_WEAR_MIN = 6 * 60            # band on less than this → "signals are less reliable"
+# Resting HR differs too much between people (an athlete's 48 vs a typical 66) to blend with the
+# profile: blending would hide a real rise for anyone far from average. Their own median takes over
+# at MIN_DAYS, and a rise is only ever judged against it.
+OWN_FIRST = {"resting_hr"}
 
 METRICS = ("sleep_min", "resting_hr", "resting_hrv", "steps", "bed_hour")
 LABELS = {"sleep_min": "Sleep", "resting_hr": "Resting heart rate", "resting_hrv": "HRV",
@@ -175,7 +179,7 @@ def compute_from(frame: pd.DataFrame, as_of: date, profile: dict | None) -> dict
         med = float(vals.median()) if n else None
         mad = float((vals - med).abs().median()) * 1.4826 if n >= MIN_DAYS else None
         e = expect.get(m)
-        if n >= FULLY_PERSONAL or (n >= MIN_DAYS and not e):
+        if n >= FULLY_PERSONAL or (n >= MIN_DAYS and (not e or m in OWN_FIRST)):
             value, source, why = med, "personal", f"your last {n} days"
         elif e and n:
             value = (n * med + PRIOR_WEIGHT * e["value"]) / (n + PRIOR_WEIGHT)
@@ -234,8 +238,8 @@ def evaluate(frame: pd.DataFrame, as_of: date, base: dict[str, dict]) -> list[S.
     drop = rise = None
     if hrv.get("value") and pd.notna(today.get("resting_hrv")):
         drop = 1 - today["resting_hrv"] / hrv["value"]
-    if rhr.get("value") and rhr["source"] != "profile" and pd.notna(today.get("resting_hr")):
-        rise = today["resting_hr"] - rhr["value"]  # population averages are too loose to flag on
+    if rhr.get("value") and rhr["source"] == "personal" and pd.notna(today.get("resting_hr")):
+        rise = today["resting_hr"] - rhr["value"]  # only against their own median (see OWN_FIRST)
     flags = int((drop or 0) > 0.25) + int((rise or 0) >= 4)
     if flags:
         parts = []

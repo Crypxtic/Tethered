@@ -1,4 +1,8 @@
-# Care Circles: backend
+# Tethered: server and website
+
+This folder (`carecircle/`) is all of Tethered: the FastAPI server and the website it serves. "Circles"
+is the code's name for what the website calls groups. For what Tethered is and why, see the
+[top-level README](../README.md).
 
 Private, consent-based circles on top of Sensor Bio wearable data. The band notices a
 rough stretch, the wearer hears about it first, and the people they chose get a gentle
@@ -119,6 +123,7 @@ Time on the charger doesn't count as data:
 | `app/groups.py` | `/api/groups`, invites, nudges, chat, `/api/activity`, `/api/notifications` |
 | `app/status.py` | band data → history → baseline → status; records changes and tells group members (through `privacy.py`) |
 | `app/baseline.py` | a person's "usual" from their stored history, blended with expectations from their health profile |
+| `app/realtime.py` | live group chat over a WebSocket (`/api/groups/{gid}/ws`); the page falls back to polling if it drops |
 | `app/activity.py` | per-person activity log + in-app notifications |
 | `web/pages/groups.js`, `group.js`, `join.js`, `history.js` | the screens |
 
@@ -146,6 +151,8 @@ For each of sleep, resting HR, HRV, steps and bedtime, the baseline is the media
 (`BASELINE_DAYS` in `app/config.py`):
 - **7+ days:** the person's own data only.
 - **1-6 days:** blended with an expectation from their health information (weighted like 3 days).
+  Resting HR is the exception: from 3 days it's their own median only, because people differ too much
+  (an athlete's 48 bpm against a typical 66) for blending not to hide a real rise.
 - **No data:** the expectation alone. Sleep: their goal, else 9 h under 18 / 8 h / 7.5 h from 65. Steps: their goal,
   else 8,000 (6,000 from 65). Resting HR: 68 (female) / 64 (male) / 66, adjusted for age 65+, BMI and medication (−8 on a beta-blocker,
   +4 on stimulants, albuterol or thyroid medication).
@@ -156,7 +163,7 @@ The notes it raises are listed under [Signals](#signals). These are wellness pat
 ### Still to do
 - Push/email delivery for notifications (hook `notification.created` in `app/events.py`); the site polls today.
 - Group admin tools (remove a member, rename), message edit/delete, 1:1 chats.
-- Real-time chat (WebSocket/SSE) instead of 4-second polling.
+- Live updates for the notification bell and group cards (chat is live; those still poll).
 
 ## How it fits together
 
@@ -185,8 +192,8 @@ app/main.py                          FastAPI endpoints
 
 ### Signals
 Daily signals compare against the [baseline](#baseline) (28 days, blended with the health profile while history
-is short). HRV and bedtime need 3 days of the person's own data; resting HR isn't judged against the profile
-expectation alone. Tense stretches compare with the person's calm heart rate (still, awake minutes over the same
+is short). HRV, bedtime and resting HR are only judged against 3+ days of the person's own data, never
+against a profile expectation. Tense stretches compare with the person's calm heart rate (still, awake minutes over the same
 28 days; needs 2 h of them).
 
 | Signal | Trigger | Circle sees (trend / summary) |
@@ -245,7 +252,9 @@ Circles: *Maya's people* (care: Linda, Sam), *Walk buddies* (Maya + Sam),
 ## Known limits / next steps
 - Website auth is in place; still to do before real users: encrypting Sensor Bio tokens and the
   health profile at rest, email verification / password reset, account deletion, rate limiting on login.
-- Thresholds are tuned on one person's 9 days. Treat them as starting points.
+- Thresholds are fixed percentages tuned on one person's 9 days. Treat them as starting points. The baseline
+  also computes each person's spread (how much they vary day to day), but the rules don't use it yet.
+- Live chat rooms live in memory, so the server runs as one process; several would need a shared channel.
 - The stress proxy (HR up while still) can also be caffeine, heat or illness. The wording reflects that.
 - No gyroscope in the export, so activity types are broad.
 - Swap `RealSource` for a live Sensor Bio API client, and call `engine.advance_to(now)` from a scheduler.

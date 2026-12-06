@@ -236,6 +236,19 @@ def test_compute_from_needs_no_stored_user():
     assert b["sleep_min"]["value"] == 480 and b["sleep_min"]["source"] == "personal" and b["sleep_min"]["days"] == 9
 
 
+def test_resting_hr_rise_is_judged_against_their_own_median():
+    # A fit person (48 bpm) up 6 bpm: blending with the adult default (66) would hide it.
+    frame = _days(6, resting_hr=[48.0, 49.0, 46.0, 48.0, 49.0, 54.0])
+    b = baseline.compute_from(frame, TODAY, None)
+    assert b["resting_hr"]["source"] == "personal" and b["resting_hr"]["value"] == 48
+    sigs = baseline.evaluate(frame, TODAY, b)
+    assert [s.kind for s in sigs] == ["recovery_low"] and sigs[0].evidence["resting_hr_rise_bpm"] == 6
+
+    two = frame.tail(3)   # 2 days of their own: blended, so no rise is judged yet
+    b2 = baseline.compute_from(two, TODAY, None)
+    assert b2["resting_hr"]["source"] == "blended" and baseline.evaluate(two, TODAY, b2) == []
+
+
 def test_three_short_nights_are_worth_a_check_in():
     frame = _days(10, sleep_min=[480.0] * 7 + [390.0] * 3)   # 81% of usual, 3 nights running
     sigs = baseline.evaluate(frame, TODAY, baseline.compute_from(frame, TODAY, None))

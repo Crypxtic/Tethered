@@ -19,8 +19,11 @@ the people who would help often only find out something is wrong much later.
 
 Tethered sits in between:
 
-1. **It compares you with yourself.** "Normal" is your own last two weeks, not a population average. So a
-   night owl isn't flagged for late nights, and a short night only counts if it's short *for you*.
+1. **It compares you with yourself.** "Normal" is the median of your own last 28 days, not a population
+   average. So a night owl isn't flagged for late nights, and a short night only counts if it's short
+   *for you*. In your first week, your health information (age, goals, medications) fills the gaps, and
+   your own data takes over as it builds up. Resting heart rate and HRV are only ever judged against
+   your own history.
 2. **You hear it first.** Anything noticed shows on your own dashboard, with the numbers, before anyone else
    sees anything.
 3. **You choose what each group sees.** For each group and each category (sleep, recovery, activity,
@@ -43,10 +46,11 @@ The result: support that arrives when it's needed, and privacy that stays with t
 - **Private reminders** (each can be switched off):
   - a wind-down nudge before your usual bedtime;
   - "get up and move" when syncs show no new steps for 30+ minutes;
-  - a drink-water reminder every hour you're awake.
+  - a drink-water reminder every hour you're awake;
+  - "charge your band" at 20%, and "ready to wear" when it's full.
 
 ### For groups
-- **Groups and invites:** create a group, invite people by link, chat, and send nudges.
+- **Groups and invites:** create a group, invite people by link, chat (live), and send nudges.
 - **Care groups** are about one person; the supporters themselves aren't tracked.
 - **Check-in prompts** go to supporters when the wearer's signals and sharing settings allow it.
 - **Asks** ("I could use a call") reach the group even when all sharing is off.
@@ -72,11 +76,11 @@ The result: support that arrives when it's needed, and privacy that stays with t
                                                               ▼
                                    ┌──────────────── Tethered server (FastAPI) ────────────────┐
                                    │  health.py     sleep, HR, HRV, steps, scores per day       │
-                                   │  baseline.py   your own last 14 days = "your usual"        │
-                                   │  signals.py    gentle signals vs your usual                │
+                                   │  baseline.py   "your usual" (own last 28 days) + signals   │
+                                   │  status.py     signals → one word per group, on change     │
                                    │  privacy.py    the one gate between your data and others   │
                                    │  presence.py   live status from recent syncs               │
-                                   │  reminders.py  bedtime / move / water, every 5 min         │
+                                   │  reminders.py  bedtime / move / water / battery, 5 min     │
                                    └─────────────────────────────┬─────────────────────────────┘
                                                                  ▼
                                              Website: dashboard · groups · history
@@ -137,8 +141,8 @@ carecircle/
 ### Branches
 | Branch | What's there |
 |---|---|
-| `main` | The website and server, plus battery reminders (charge at 20%, "ready to wear" at 100%) and charging detection |
-| `activefeature` | The shoulder mobility check with buzz cues, the recovery tracker, and imported test datasets |
+| `main` | The product: the website and its server. Tethered is website-only; the iOS and Android apps were removed |
+| `activefeature` | The shoulder mobility check. No longer being pursued and not merged; kept for reference |
 
 ---
 
