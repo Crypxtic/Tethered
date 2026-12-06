@@ -105,8 +105,11 @@ struct OnboardingView: View {
         NavigationStack(path: $path) {
             BandView(setupMode: true)
                 .safeAreaInset(edge: .top) {
-                    Muted("Your dashboard fills in from your Sensor Bio band.")
-                        .frame(maxWidth: .infinity).padding(.vertical, 6).background(.bar)
+                    VStack(spacing: 4) {
+                        SetupSteps(current: 0)
+                        Muted("Your dashboard fills in from your Sensor Bio band.")
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 6).background(.bar)
                 }
                 .navigationTitle("Hi \(app.me?.name.components(separatedBy: " ").first ?? "there"), let's link your band")
                 .navigationBarTitleDisplayMode(.inline)
@@ -131,11 +134,13 @@ struct OnboardingView: View {
                     switch step {
                     case .profile:
                         HealthProfileView(saveLabel: "Save and continue") { path.append(.done) }
+                            .safeAreaInset(edge: .top) { SetupSteps(current: 1).padding(.vertical, 6).frame(maxWidth: .infinity).background(.bar) }
                             .toolbar {
                                 ToolbarItem(placement: .confirmationAction) { Button("Skip") { path.append(.done) } }
                             }
                     case .done:
                         SetupDoneView()
+                            .safeAreaInset(edge: .top) { SetupSteps(current: 2).padding(.vertical, 6).frame(maxWidth: .infinity).background(.bar) }
                     }
                 }
         }
@@ -184,6 +189,21 @@ private struct SetupDoneView: View {
             app.go(hasBand ? .today : .groups)   // a pending invite opens its join sheet on top
         } catch {
             self.error = errorMessage(error)
+        }
+    }
+}
+
+/// "1. Your band  2. Health info  3. All set", like the Android app's setup header.
+private struct SetupSteps: View {
+    let current: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(Array(["1. Your band", "2. Health info", "3. All set"].enumerated()), id: \.offset) { i, label in
+                Text(label)
+                    .font(.footnote.weight(i == current ? .bold : .regular))
+                    .foregroundStyle(i <= current ? Color.accentColor : .secondary)
+            }
         }
     }
 }
