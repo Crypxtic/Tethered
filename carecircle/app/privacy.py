@@ -2,7 +2,8 @@
 
 Rules enforced here (and only here):
   * Nothing is shared unless the wearer turned it on for that circle and category.
-  * Circles see words, never numbers: `evidence` is stripped from everything.
+  * Circles see words, never numbers: `evidence` is stripped from everything. The one
+    exception is "mobility" at "trend": a recovery score the person chose to share.
   * 'summary' shows a few gentle words; 'trend' adds direction and live activity type.
   * Pausing hides everything from every circle immediately.
   * In a care circle only the focus person is visible; supporters are not tracked.
@@ -14,7 +15,7 @@ import pandas as pd
 
 from . import db
 
-CATEGORIES = ("overall", "sleep", "recovery", "activity", "stress", "presence")
+CATEGORIES = ("overall", "sleep", "recovery", "activity", "stress", "presence", "mobility")
 LEVELS = ("off", "summary", "trend")
 
 # Sensible starting point when someone joins: share the gentle overall word and

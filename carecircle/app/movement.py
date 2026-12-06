@@ -18,7 +18,7 @@ import pandas as pd
 
 from . import charging, db, presence, sensorbio
 from .config import TZ
-from .data import RealSource
+
 
 SITTING_AFTER_MIN = 30
 KEEP_DAYS = 2
@@ -29,7 +29,7 @@ def _iso(dt: datetime) -> str:
 
 
 def _reading_demo(user_id: int, now: datetime) -> dict:
-    m = RealSource().minutes()
+    m = presence.demo_source(user_id).minutes()
     last = m.index.max()
     local = now.astimezone(presence.user_tz(user_id))
     t = pd.Timestamp(f"{last.date()} {local.strftime('%H:%M')}", tz=TZ)

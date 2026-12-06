@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS memberships (
 CREATE TABLE IF NOT EXISTS share_settings (
     user_id   INTEGER NOT NULL REFERENCES users(id),
     circle_id INTEGER NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
-    category  TEXT NOT NULL CHECK (category IN ('overall','sleep','recovery','activity','stress','presence')),
+    category  TEXT NOT NULL CHECK (category IN ('overall','sleep','recovery','activity','stress','presence','mobility')),
     level     TEXT NOT NULL CHECK (level IN ('off','summary','trend')),
     PRIMARY KEY (user_id, circle_id, category)
 );
@@ -260,6 +260,15 @@ CREATE TABLE IF NOT EXISTS charge_sessions (    -- each time the band was on its
     full_notified TEXT                           -- when we said "fully charged"
 );
 CREATE INDEX IF NOT EXISTS charge_sessions_user ON charge_sessions(user_id, id);
+CREATE TABLE IF NOT EXISTS band_commands (     -- buzzes waiting for the phone app to pass to the band
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    kind         TEXT NOT NULL,                -- haptic
+    pattern      TEXT NOT NULL,                -- zeroed | hold_done | complete
+    delivered_at TEXT
+);
 CREATE TABLE IF NOT EXISTS mobility_sessions (  -- shoulder mobility checks
     id           INTEGER PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -297,6 +306,8 @@ CREATE TABLE IF NOT EXISTS sim_state (
 MIGRATIONS = [
     "ALTER TABLE band_links ADD COLUMN auth_mode TEXT NOT NULL DEFAULT 'oauth'",  # oauth | org
     "ALTER TABLE group_messages ADD COLUMN meta TEXT",                            # JSON, e.g. {"type": "bedtime"}
+    "ALTER TABLE mobility_sessions ADD COLUMN upload_token TEXT",                 # band: the phone app's upload key
+    "ALTER TABLE mobility_sessions ADD COLUMN markers TEXT",                      # band: zero + step times (epoch ms)
 ]
 
 _lock = threading.RLock()
@@ -320,6 +331,7 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
                 except sqlite3.OperationalError as e:
                     if "duplicate column" not in str(e):
                         raise
+            _widen_share_categories(_conn)
             _path = path
         return _conn
 
@@ -371,6 +383,20 @@ def jdump(x) -> str:
 
 def jload(s):
     return None if s is None else json.loads(s)
+
+
+def _widen_share_categories(conn: sqlite3.Connection) -> None:
+    """Older databases only allow the original share categories (a CHECK constraint
+    SQLite can't alter), so rebuild share_settings once to allow 'mobility'."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='share_settings'").fetchone()
+    if not row or "'mobility'" in row[0]:
+        return
+    new = row[0].replace("'presence')", "'presence','mobility')")
+    with conn:
+        conn.execute("ALTER TABLE share_settings RENAME TO share_settings_old")
+        conn.execute(new)
+        conn.execute("INSERT INTO share_settings SELECT * FROM share_settings_old")
+        conn.execute("DROP TABLE share_settings_old")
 
 
 def setting(user_id: int, key: str, default: str | None = None) -> str | None:

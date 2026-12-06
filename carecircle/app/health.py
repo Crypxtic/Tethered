@@ -19,7 +19,7 @@ import pandas as pd
 
 from . import baseline, db, sensorbio
 from .config import DERIVED_DIR, TZ
-from .data import RealSource
+from .data import RealSource, dataset_dir, recorded
 
 DAYS = 14
 DAY_COLS = ["steps", "sleep_min", "resting_hr", "resting_hrv", "sleep_score", "recovery_score",
@@ -37,10 +37,11 @@ def _num(x):
 
 
 # ------------------------------------------------------------------ demo band
-def _demo() -> dict:
-    """The recorded Sensor Bio week in data/derived, for trying the site without
-    Sensor Bio credentials."""
-    src = RealSource()
+def _demo(dataset: str | None = None) -> dict:
+    """A recorded Sensor Bio dataset (data/derived, or an imported one under
+    data/private), for trying the site without Sensor Bio credentials."""
+    folder = dataset_dir(dataset)
+    src = recorded(dataset)
     daily = src.daily()
     as_of = min(daily.index.max(), date.today())
     frame = daily[daily.index <= as_of].tail(DAYS)
@@ -49,7 +50,7 @@ def _demo() -> dict:
     snapshot: dict = {"sleep": None, "vitals": {}, "device": {"type": "Sensor Bio band (recorded demo)",
                                                               "battery": None, "last_upload": None}}
     try:
-        sl = pd.read_csv(DERIVED_DIR / "sleep.csv")
+        sl = pd.read_csv(folder / "sleep.csv")
         sl = sl[~sl.is_nap.astype(bool)]
         sl["end"] = pd.to_datetime(sl["end"], utc=True).dt.tz_convert(TZ)
         night = sl[sl["end"].dt.date <= as_of].sort_values("end").iloc[-1]
@@ -206,6 +207,15 @@ def _sensorbio(user_id: int) -> dict:
 
 
 # ------------------------------------------------------------------ public
+def drop_history_if_new_source(user_id: int, provider: str, external_id: str | None = None,
+                                check_id: bool = True) -> None:
+    """Forget stored daily history when a person moves to a different data source (another
+    recorded dataset, or from the demo band to a real one): mixing them would skew the baseline."""
+    old = db.q1("SELECT provider, external_id FROM band_links WHERE user_id=?", user_id)
+    if old and (old["provider"] != provider or (check_id and old["external_id"] != external_id)):
+        db.ex("DELETE FROM daily_metrics WHERE user_id=?", user_id)
+
+
 def link_for(user_id: int) -> dict | None:
     return db.q1("SELECT provider, auth_mode, external_id, linked_at, last_synced_at, status FROM band_links WHERE user_id=?",
                  user_id)
@@ -216,7 +226,7 @@ def load(user_id: int) -> dict | None:
     link = link_for(user_id)
     if not link:
         return None
-    return _demo() if link["provider"] == "demo" else _sensorbio(user_id)
+    return _demo(link.get("external_id")) if link["provider"] == "demo" else _sensorbio(user_id)
 
 
 def dashboard(user_id: int) -> dict:

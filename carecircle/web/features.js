@@ -14,6 +14,7 @@ import { groupPage } from "./pages/group.js";
 import { joinPage } from "./pages/join.js";
 import { historyPage } from "./pages/history.js";
 import { adminPage } from "./pages/admin.js";
+import { mobilityPage } from "./pages/mobility.js";
 
 export const features = [
   { id: "auth", routes: { "/signin": signinPage, "/signup": signupPage } },
@@ -21,6 +22,7 @@ export const features = [
   { id: "dashboard", nav: { label: "Dashboard", href: "/dashboard", order: 10 }, routes: { "/dashboard": dashboardPage } },
   { id: "groups", nav: { label: "Groups", href: "/groups", order: 20 },
     routes: { "/groups": groupsPage, "/groups/:id": groupPage, "/join/:code": joinPage } },
+  { id: "mobility", nav: { label: "Mobility", href: "/mobility", order: 25 }, routes: { "/mobility": mobilityPage } },
   { id: "history", nav: { label: "History", href: "/history", order: 30 }, routes: { "/history": historyPage } },
   { id: "admin", nav: { label: "Admin", href: "/admin", order: 95, show: (me) => me.is_admin },
     routes: { "/admin": adminPage } },

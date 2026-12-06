@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from . import auth, charging, db, events, health, movement, presence, reminders, sensorbio
+from . import auth, charging, data, db, events, health, movement, presence, reminders, sensorbio
 from .auth import current_user, iso, utcnow
 from . import config as cfg
 from .config import sensorbio_configured, sensorbio_org_configured, sensorbio_sdk_configured
@@ -188,17 +188,20 @@ def onboarding_complete(user=Depends(current_user)):
 
 
 # ------------------------------------------------------------------ band
-def _set_link(user_id: int, provider: str) -> None:
-    db.ex("""INSERT INTO band_links (user_id, provider, linked_at) VALUES (?,?,?)
+def _set_link(user_id: int, provider: str, dataset: str | None = None) -> None:
+    # for demo bands, external_id names the recorded dataset (None = the original demo week)
+    health.drop_history_if_new_source(user_id, provider, dataset)
+    db.ex("""INSERT INTO band_links (user_id, provider, linked_at, external_id) VALUES (?,?,?,?)
              ON CONFLICT(user_id) DO UPDATE SET provider=excluded.provider, linked_at=excluded.linked_at,
-             external_id=NULL, access_token=NULL, refresh_token=NULL, token_expires=NULL,
-             last_synced_at=NULL, status='ok'""", user_id, provider, iso(utcnow()))
+             external_id=excluded.external_id, access_token=NULL, refresh_token=NULL, token_expires=NULL,
+             last_synced_at=NULL, status='ok', auth_mode='oauth'""", user_id, provider, iso(utcnow()), dataset)
     db.ex("DELETE FROM status_cache WHERE user_id=?", user_id)
     db.ex("DELETE FROM api_cache WHERE user_id=?", user_id)
     charging.forget(user_id)
     # the circles engine reads `users.data_source` for demo data
     db.ex("UPDATE users SET data_source=? WHERE id=?",
-          db.jdump({"kind": "real"}) if provider == "demo" else None, user_id)
+          db.jdump({"kind": "real", **({"dataset": dataset} if dataset else {})}) if provider == "demo" else None,
+          user_id)
 
 
 @router.post("/band/device-state")
@@ -216,12 +219,23 @@ def band_device_state(body: DeviceStateIn, user=Depends(current_user)):
 
 @router.get("/band")
 def band_status(user=Depends(current_user)):
-    return {"link": health.link_for(user["id"]), "sensorbio_available": sensorbio_configured()}
+    return {"link": health.link_for(user["id"]), "sensorbio_available": sensorbio_configured(),
+            "datasets": data.datasets()}
+
+
+class DemoIn(BaseModel):
+    dataset: str | None = Field(None, max_length=40)
 
 
 @router.post("/band/demo")
-def link_demo(user=Depends(current_user)):
-    _set_link(user["id"], "demo")
+def link_demo(body: DemoIn | None = None, user=Depends(current_user)):
+    dataset = body.dataset if body and body.dataset not in (None, "default") else None
+    if dataset:
+        try:
+            data.dataset_dir(dataset)
+        except ValueError:
+            raise HTTPException(404, "No such recorded dataset.")
+    _set_link(user["id"], "demo", dataset)
     events.emit("band.linked", user_id=user["id"], provider="demo")
     return {"link": health.link_for(user["id"])}
 
