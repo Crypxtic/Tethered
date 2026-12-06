@@ -1,0 +1,60 @@
+{
+ "id": 1,
+ "created_at": "2026-12-06T05:27:54+00:00",
+ "side": "right",
+ "source": "phone",
+ "status": "started",
+ "zeroed_at": null,
+ "completed_at": null,
+ "calibration": null,
+ "results": null,
+ "summary": null,
+ "protocol": [
+  {
+   "movement": "flexion",
+   "title": "Forward raise",
+   "setup": "Arm straight down at your side, thumb pointing forward.",
+   "do": "Keeping your arm straight, raise it forward and up as high as is comfortable.",
+   "hold": "Hold at the top",
+   "pose": "side"
+  },
+  {
+   "movement": "extension",
+   "title": "Backward reach",
+   "setup": "Arm straight down at your side, thumb pointing forward.",
+   "do": "Keeping your arm straight, reach it back behind you as far as is comfortable. Stand tall.",
+   "hold": "Hold at the back",
+   "pose": "side"
+  },
+  {
+   "movement": "abduction",
+   "title": "Side raise",
+   "setup": "Arm straight down at your side, palm facing your leg.",
+   "do": "Raise your straight arm out to the side and up, in line with your body.",
+   "hold": "Hold at the top",
+   "pose": "side"
+  },
+  {
+   "movement": "external_rotation",
+   "title": "Outward rotation",
+   "setup": "Lift your upper arm out to the side to shoulder height, elbow bent 90\u00b0, forearm pointing forward and level.",
+   "do": "Keeping your elbow where it is, rotate your forearm up toward the ceiling.",
+   "hold": "Hold at the top",
+   "pose": "ninety"
+  },
+  {
+   "movement": "internal_rotation",
+   "title": "Inward rotation",
+   "setup": "Upper arm out to the side at shoulder height, elbow bent 90\u00b0, forearm pointing forward and level.",
+   "do": "Keeping your elbow where it is, rotate your forearm down toward the floor.",
+   "hold": "Hold at the bottom",
+   "pose": "ninety"
+  }
+ ],
+ "timing": {
+  "setup_s": 3,
+  "move_s": 4,
+  "hold_s": 3,
+  "return_s": 3
+ }
+}

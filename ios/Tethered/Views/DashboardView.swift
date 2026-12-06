@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct DashboardView: View {
@@ -6,282 +5,329 @@ struct DashboardView: View {
     @State private var dash: Dashboard?
     @State private var now: NowResponse?
     @State private var error: String?
+    @State private var relink: String?
     @State private var loading = false
     @State private var selectedDate: String?
 
     var body: some View {
         List {
-            if let error {
-                Section { ErrorBanner(message: error) }
-            }
-            if let dash {
-                if dash.linked {
-                    linkedContent(dash)
+            if let error { ErrorBanner(message: error) }
+            if let relink {
+                Section {
+                    Text("Reconnect your band").font(.headline)
+                    Muted(relink)
+                    Button("Go to Band") { app.go(.band) }
+                }
+            } else if let d = dash ?? app.lastDashboard {
+                if !d.linked {
+                    Section {
+                        Text("No band linked").font(.headline)
+                        Muted("Link a Sensor Bio band to see your own sleep, heart and activity here. Without one you can still be part of groups and look out for others.")
+                        Button("Link a band") { app.go(.band) }
+                        Button("Go to groups") { app.go(.groups) }
+                    }
                 } else {
-                    notLinked
+                    header(d)
+                    if let note = d.note {
+                        Section {
+                            Muted(note)
+                            Button("Connect my band →") { app.go(.band) }
+                        }
+                    }
+                    daySelector(d)
+                    if let rec = pastRecord(d) {
+                        pastDayContent(d, rec)
+                    } else {
+                        howYoureDoing(d)
+                        if let now { RightNowSection(now: now) }
+                        scores(d)
+                        steps(d)
+                        if let s = d.sleep { lastNight(d, s) }
+                        if let v = d.vitals { heart(d, v) }
+                    }
+                    yourUsual(d)
+                    bandCard(d)
                 }
             } else if loading {
-                Section { HStack { Spacer(); ProgressView(); Spacer() } }
+                ProgressView().frame(maxWidth: .infinity)
             }
         }
         .navigationTitle(titleText)
+        .toolbar {
+            if let d = dash ?? app.lastDashboard, pastRecord(d) != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Back to today") { selectedDate = nil }
+                }
+            }
+        }
         .refreshable { await load() }
         .task { await load() }
     }
 
-    /// "Today" / "Yesterday", or the weekday and date of whichever day is picked.
+    // MARK: day selector
+
     private var titleText: String {
-        guard let days = dash?.days, let latest = days.last,
-              let date = DateText.day(selectedDate ?? latest.date) else { return "Today" }
-        if Calendar.current.isDateInToday(date) { return "Today" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
-        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        guard let sel = selectedDate, let d = DateText.day(sel) else { return "Today" }
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "Today" }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        return d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
 
-    // MARK: sections
-
-    @ViewBuilder
-    private func linkedContent(_ d: Dashboard) -> some View {
-        if let note = d.note {
-            Section { Text(note).font(.footnote).foregroundStyle(.secondary) }
-        }
-
-        daySelector(d)
-
-        if let record = pastRecord(d) {
-            pastDayContent(d, record)
-        } else {
-            todayContent(d)
-        }
-    }
-
-    // MARK: day picker
-
-    /// The record for the chosen day, or nil when the latest day (today) is selected.
+    /// The record for the chosen day when it is not the latest one.
     private func pastRecord(_ d: Dashboard) -> DayRecord? {
-        guard let selectedDate, let days = d.days, selectedDate != days.last?.date else { return nil }
-        return days.first { $0.date == selectedDate }
+        guard let sel = selectedDate, sel != d.asOf else { return nil }
+        return (d.days ?? []).first { $0.date == sel }
     }
 
-    @ViewBuilder
     private func daySelector(_ d: Dashboard) -> some View {
-        if let days = d.days, days.count > 1 {
-            let chosen = selectedDate ?? days.last?.date
-            Section {
+        let days = d.days ?? []
+        let current = selectedDate ?? d.asOf ?? days.last?.date
+        return Section {
+            if days.count > 1 {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(days) { day in
-                                let isChosen = day.date == chosen
+                                let on = day.date == current
                                 Button { selectedDate = day.date } label: {
                                     VStack(spacing: 2) {
-                                        Text(day.day?.formatted(.dateTime.weekday(.abbreviated)) ?? "")
-                                            .font(.caption2)
-                                        Text(day.day?.formatted(.dateTime.day()) ?? "")
-                                            .font(.headline.monospacedDigit())
+                                        Text(day.day.map { $0.formatted(.dateTime.weekday(.abbreviated)) } ?? "").font(.caption)
+                                        Text(day.day.map { $0.formatted(.dateTime.day()) } ?? "").font(.headline)
                                     }
-                                    .frame(width: 46, height: 52)
-                                    .foregroundStyle(isChosen ? Color.white : Color.primary)
-                                    .background(isChosen ? Color.accentColor : Color.secondary.opacity(0.12),
-                                                in: RoundedRectangle(cornerRadius: 12))
+                                    .frame(width: 48, height: 52)
+                                    .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+                                    .foregroundStyle(on ? Color.white : .primary)
                                 }
                                 .buttonStyle(.plain)
                                 .id(day.date)
-                                .accessibilityLabel(day.day?.formatted(.dateTime.weekday(.wide).month().day()) ?? day.date)
-                                .accessibilityAddTraits(isChosen ? .isSelected : [])
                             }
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .padding(.vertical, 2)
                     }
-                    .onAppear { if let last = days.last?.date { proxy.scrollTo(last, anchor: .trailing) } }
+                    .onAppear { proxy.scrollTo(current, anchor: .trailing) }
                 }
-                .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
-            } footer: {
-                if let chosen, let date = DateText.day(chosen), chosen != days.last?.date {
-                    Text("Showing \(date.formatted(.dateTime.weekday(.wide).month().day())). Live heart and band details are for today only.")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func pastDayContent(_ d: Dashboard, _ r: DayRecord) -> some View {
-        Section("Scores") {
-            HStack {
-                ScoreRing(title: "Sleep", value: r.sleepScore, tint: .indigo)
-                ScoreRing(title: "Recovery", value: r.recoveryScore, tint: .pink)
-                ScoreRing(title: "Activity", value: r.activityScore, tint: .orange)
-            }
-            .padding(.vertical, 6)
-        }
-
-        Section("Steps") {
-            let steps = r.steps ?? 0
-            let goal = d.goals?.steps ?? 8000
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(r.steps == nil ? "–" : formatNumber(steps)).font(.title.monospacedDigit().bold())
-                    Text("of \(formatNumber(goal))").foregroundStyle(.secondary)
-                }
-                ProgressView(value: min(steps / max(goal, 1), 1)).tint(.orange)
-            }
-            .padding(.vertical, 4)
-        }
-
-        Section("Sleep") {
-            HStack {
-                Metric(title: "Asleep", value: DateText.duration(minutes: r.sleepMin), systemImage: "bed.double")
-                Metric(title: "Bedtime", value: bedtimeText(r.bedHour), systemImage: "moon")
-            }
-        }
-
-        Section("Heart") {
-            HStack {
-                Metric(title: "Resting HR", value: formatNumber(r.restingHr), unit: "bpm", systemImage: "heart")
-                Metric(title: "HRV", value: formatNumber(r.restingHrv), unit: "ms", systemImage: "waveform.path.ecg")
-            }
-        }
-
-        if r.sleepScore == nil && r.recoveryScore == nil && r.activityScore == nil && r.steps == nil && r.sleepMin == nil {
-            Section { Text("No band data for this day.").foregroundStyle(.secondary) }
-        }
-    }
-
-    /// 23.5 → "11:30 PM"; the server stores bedtime as hours, and after midnight can go past 24.
-    private func bedtimeText(_ hour: Double?) -> String {
-        guard let hour, hour.isFinite else { return "–" }
-        let mins = Int((hour * 60).rounded()) % (24 * 60)
-        let comps = DateComponents(hour: mins / 60, minute: mins % 60)
-        guard let date = Calendar.current.date(from: comps) else { return "–" }
-        return date.formatted(date: .omitted, time: .shortened)
-    }
-
-    // MARK: today
-
-    @ViewBuilder
-    private func todayContent(_ d: Dashboard) -> some View {
-        Section {
-            HStack(spacing: 14) {
-                Image(systemName: StateStyle.icon(d.overall?.state))
-                    .font(.title)
-                    .foregroundStyle(StateStyle.color(d.overall?.state))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(d.overall?.text ?? "Getting to know your usual")
-                        .font(.headline)
-                    Text("Compared with your own usual\(d.historyDays.map { " · \($0) days of history" } ?? "")")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 4)
-            ForEach(d.signals ?? [], id: \.self) { s in
-                Label(s.text, systemImage: StateStyle.categoryIcon(s.category))
-                    .font(.subheadline)
+                .listRowInsets(EdgeInsets())
             }
         } footer: {
-            Text("Wellness patterns, not diagnoses.")
-        }
-
-        if let now, now.presence != nil || now.movement?.sitting == true || now.bedtime?.usualTime != nil {
-            Section("Right now") {
-                if let p = now.presence { PresenceBadge(presence: p) }
-                if let m = now.movement, m.sitting == true, let mins = m.stillMin {
-                    Label("Probably sitting for \(DateText.duration(minutes: Double(mins))). Time for a short walk?",
-                          systemImage: "figure.stand")
-                        .font(.subheadline)
-                }
-                if let bed = now.bedtime?.usualTime {
-                    Label("Usual bedtime \(bed)", systemImage: "moon.zzz")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
+            if pastRecord(d) != nil, let sel = selectedDate, let day = DateText.day(sel) {
+                Text("Showing \(day.formatted(date: .abbreviated, time: .omitted)). Live heart and band details are for today only.")
             }
         }
+    }
 
-        Section("Scores") {
-            HStack {
-                ScoreRing(title: "Sleep", value: d.scores?.sleep, tint: .indigo)
-                ScoreRing(title: "Recovery", value: d.scores?.recovery, tint: .pink)
-                ScoreRing(title: "Activity", value: d.scores?.activity, tint: .orange)
-            }
-            .padding(.vertical, 6)
-        }
-
-        Section("Steps") {
-            let steps = d.today?.steps ?? 0
-            let goal = d.goals?.steps ?? 8000
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(formatNumber(steps)).font(.title.monospacedDigit().bold())
-                    Text("of \(formatNumber(goal))").foregroundStyle(.secondary)
-                }
-                ProgressView(value: min(steps / max(goal, 1), 1))
-                    .tint(.orange)
-                if let days = d.days, days.count > 1 {
-                    Chart(days) { day in
-                        if let date = day.day, let s = day.steps {
-                            BarMark(x: .value("Day", date, unit: .day), y: .value("Steps", s))
-                                .foregroundStyle(.orange.gradient)
-                        }
-                    }
-                    .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.narrow)) } }
-                    .frame(height: 120)
-                    Text("Steps per day, last \(days.count) days")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 4)
-        }
-
-        if let s = d.sleep {
-            Section("Last night") {
+    private func pastDayContent(_ d: Dashboard, _ r: DayRecord) -> some View {
+        Group {
+            Section("Scores") {
                 HStack {
-                    Metric(title: "Asleep", value: DateText.duration(minutes: s.asleepMin), systemImage: "bed.double")
-                    Metric(title: "Bedtime", value: DateText.time(s.start), systemImage: "moon")
-                }
-                SleepStagesBar(sleep: s)
-                if let days = d.days, days.contains(where: { $0.sleepMin != nil }) {
-                    Chart(days) { day in
-                        if let date = day.day, let m = day.sleepMin {
-                            LineMark(x: .value("Day", date, unit: .day), y: .value("Hours", m / 60))
-                                .interpolationMethod(.catmullRom)
-                            PointMark(x: .value("Day", date, unit: .day), y: .value("Hours", m / 60))
-                        }
-                        if let goal = d.goals?.sleepMin {
-                            RuleMark(y: .value("Goal", goal / 60))
-                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .foregroundStyle(.indigo)
-                    .chartYAxisLabel("hours")
-                    .frame(height: 120)
-                    Text("Hours asleep per night, last \(days.count) days")
-                        .font(.caption).foregroundStyle(.secondary)
+                    ScoreRing(title: "Sleep", value: r.sleepScore, tint: .sleepTint)
+                    ScoreRing(title: "Recovery", value: r.recoveryScore, tint: .heartTint)
+                    ScoreRing(title: "Activity", value: r.activityScore, tint: .activityTint)
                 }
             }
-        }
-
-        if let v = d.vitals {
+            Section("Steps") {
+                let goal = d.goals?.steps ?? 8000
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(Fmt.int(r.steps)).font(.title.bold().monospacedDigit())
+                    Muted("of \(Fmt.int(goal)) steps")
+                }
+                ProgressView(value: min((r.steps ?? 0) / max(goal, 1), 1)).tint(.activityTint)
+                let days = d.days ?? []
+                if days.count > 1 {
+                    Muted("Steps per day, last \(days.count) days")
+                    BarSeries(values: days.map(\.steps), labels: days.map(weekday), tint: .activityTint)
+                }
+            }
+            Section("Sleep") {
+                HStack {
+                    Metric(title: "Asleep", value: DateText.duration(minutes: r.sleepMin), systemImage: "bed.double.fill")
+                    Metric(title: "Bedtime", value: r.bedHour.map { DateText.clock(hour: $0.truncatingRemainder(dividingBy: 24)) } ?? "–")
+                }
+            }
             Section("Heart") {
                 HStack {
-                    Metric(title: "Resting HR", value: formatNumber(v.restingHr), unit: "bpm", systemImage: "heart")
-                    Metric(title: "HRV", value: formatNumber(v.hrv), unit: "ms", systemImage: "waveform.path.ecg")
-                }
-                HStack {
-                    Metric(title: "SpO₂", value: formatNumber(v.spo2), unit: "%", systemImage: "lungs")
-                    Metric(title: "Breathing", value: formatNumber(v.respRate, digits: 1), unit: "/min", systemImage: "wind")
-                }
-                if let hr = v.heartRate {
-                    Text("Latest heart rate \(formatNumber(hr)) bpm \(DateText.ago(v.heartRateAt))")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Metric(title: "Resting HR", value: Fmt.int(r.restingHr), unit: "bpm", systemImage: "heart.fill")
+                    Metric(title: "HRV", value: Fmt.int(r.restingHrv), unit: "ms", systemImage: "waveform.path.ecg")
                 }
             }
+            if r.steps == nil && r.sleepMin == nil && r.restingHr == nil {
+                Section { Muted("No band data for this day.") }
+            }
         }
+    }
 
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let d: Dashboard = try await app.api.get("/api/dashboard")
+            dash = d
+            app.lastDashboard = d
+            error = nil
+            relink = nil
+            if d.linked { now = try? await app.api.get("/api/me/now") }
+        } catch let e as APIError where e.status == 409 {
+            relink = e.message
+        } catch {
+            self.error = errorMessage(error)
+        }
+    }
+
+    // MARK: sections
+
+    private func header(_ d: Dashboard) -> some View {
+        var parts: [String] = []
+        if let day = d.asOf.flatMap(DateText.day) { parts.append(day.formatted(date: .abbreviated, time: .omitted)) }
+        if let type = d.device?.type { parts.append(type) }
+        if let b = d.device?.battery { parts.append("battery \(Int(b.rounded()))%") }
+        if let up = d.device?.lastUpload { parts.append("synced \(DateText.ago(up))") }
+        return Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Hi \(app.me?.firstName ?? "there")").font(.title.bold())
+                Muted(parts.joined(separator: " · "))
+            }
+        }
+    }
+
+    private func howYoureDoing(_ d: Dashboard) -> some View {
+        Section {
+            HStack(spacing: 10) {
+                Dot(color: StateStyle.color(d.overall?.state), size: 14)
+                Text(d.overall?.text ?? "Getting to know your usual").font(.title3)
+            }
+            if (d.signals ?? []).isEmpty {
+                Muted("Nothing stands out compared with your usual. Nice and steady.")
+            }
+            ForEach(d.signals ?? [], id: \.self) { s in
+                Label(s.text, systemImage: StateStyle.categoryIcon(s.category))
+                    .foregroundStyle((s.severity ?? 1) >= 2 ? Color.warn : .primary)
+            }
+        } header: {
+            Text("How you're doing")
+        } footer: {
+            Text("Compared with your usual (below). These are wellness patterns, not medical advice.")
+        }
+    }
+
+    private func scores(_ d: Dashboard) -> some View {
+        Section("Scores") {
+            HStack {
+                ScoreRing(title: "Sleep", value: d.scores?.sleep, tint: .sleepTint)
+                ScoreRing(title: "Recovery", value: d.scores?.recovery, tint: .heartTint)
+                ScoreRing(title: "Activity", value: d.scores?.activity, tint: .activityTint)
+            }
+        }
+    }
+
+    private func steps(_ d: Dashboard) -> some View {
+        let day = d.asOf.flatMap(DateText.day)
+        let isToday = day.map { Calendar.current.isDateInToday($0) } ?? false
+        let steps = d.today?.steps ?? 0
+        let goal = d.goals?.steps ?? 8000
+        let days = d.days ?? []
+        return Section(isToday ? "Today so far" : (day?.formatted(date: .abbreviated, time: .omitted) ?? "Steps")) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(Fmt.int(steps)).font(.title.bold().monospacedDigit())
+                Muted("of \(Fmt.int(goal)) steps")
+            }
+            ProgressView(value: min(steps / max(goal, 1), 1)).tint(.activityTint)
+            if days.count > 1 {
+                Muted("Steps per day, last \(days.count) days")
+                BarSeries(values: days.map(\.steps), labels: days.map(weekday), tint: .activityTint)
+            }
+            if let v = d.vitals, let hr = v.heartRate {
+                Muted("Heart rate \(Fmt.int(hr)) bpm · \(DateText.time(v.heartRateAt))")
+            }
+            if let a = d.scores?.activity { Muted("Activity score \(Fmt.int(a))") }
+        }
+    }
+
+    private func weekday(_ day: DayRecord) -> String {
+        guard let d = day.day else { return "" }
+        return d.formatted(.dateTime.weekday(.narrow))
+    }
+
+    private func lastNight(_ d: Dashboard, _ s: SleepNight) -> some View {
+        let days = d.days ?? []
+        return Section("Last night") {
+            HStack {
+                Metric(title: "Asleep", value: DateText.duration(minutes: s.asleepMin), systemImage: "bed.double.fill")
+                Metric(title: "Bedtime", value: DateText.time(s.start).isEmpty ? "–" : DateText.time(s.start))
+                Metric(title: "Score", value: Fmt.int(s.score))
+            }
+            SleepStagesBar(night: s)
+            if days.filter({ $0.sleepMin != nil }).count > 1 {
+                Muted("Hours asleep per night, last \(days.count) days")
+                LineSeries(values: days.map { $0.sleepMin.map { $0 / 60 } }, tint: .sleepTint, goal: d.goals?.sleepMin.map { $0 / 60 })
+            }
+        }
+    }
+
+    private func heart(_ d: Dashboard, _ v: Vitals) -> some View {
+        let days = d.days ?? []
+        return Section("Heart") {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading) {
+                    Metric(title: "Resting HR", value: Fmt.int(v.restingHr), unit: "bpm", systemImage: "heart.fill")
+                    Muted(vsUsual(v.restingHr, BaselineMetric.restingHr.entry(in: d.baseline), unit: " bpm"))
+                }
+                VStack(alignment: .leading) {
+                    Metric(title: "HRV", value: Fmt.int(v.hrv), unit: "ms", systemImage: "waveform.path.ecg")
+                    Muted(vsUsual(v.hrv, BaselineMetric.restingHrv.entry(in: d.baseline), unit: " ms"))
+                }
+            }
+            HStack {
+                Metric(title: "Blood oxygen (night)", value: Fmt.int(v.spo2), unit: "%", systemImage: "drop.fill")
+                Metric(title: "Breathing (night)", value: Fmt.num(v.respRate, digits: 1), unit: "/min", systemImage: "wind")
+            }
+            if days.filter({ $0.restingHr != nil }).count > 1 {
+                Muted("Resting heart rate by day")
+                LineSeries(values: days.map(\.restingHr), tint: .heartTint, fromZero: false)
+            }
+            if days.filter({ $0.restingHrv != nil }).count > 1 {
+                Muted("HRV by day")
+                LineSeries(values: days.map(\.restingHrv), tint: .hrvTint, fromZero: false)
+            }
+        }
+    }
+
+    private func vsUsual(_ value: Double?, _ base: BaselineEntry?, unit: String) -> String {
+        guard let value, let usual = base?.value else { return "" }
+        let diff = Int((value - usual).rounded())
+        return diff == 0 ? "Same as your usual" : "\(diff > 0 ? "+" : "")\(diff)\(unit) vs your usual"
+    }
+
+    private func yourUsual(_ d: Dashboard) -> some View {
+        let n = d.historyDays ?? 0
+        return Section {
+            ForEach(BaselineMetric.allCases) { metric in
+                let e = metric.entry(in: d.baseline)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(metric.label)
+                        Spacer()
+                        Text(metric.format(e?.value)).bold()
+                        Pill(text: e?.sourceLabel ?? "–")
+                    }
+                    if let why = e?.why { Muted(why) }
+                }
+            }
+            Button("All days") { app.todayPath.append(.allDays) }
+            Button("Status history") { app.go(.activity) }
+            Button("Health info") { app.go(.you); app.youPath = [.health] }
+        } header: {
+            Text("Your usual")
+        } footer: {
+            Text("Built from \(n) day\(n == 1 ? "" : "s") of your data, plus your health information while there isn't much history yet.")
+        }
+    }
+
+    @ViewBuilder private func bandCard(_ d: Dashboard) -> some View {
         if let dev = d.device {
             Section {
                 LabeledContent("Band", value: dev.type ?? "Sensor Bio band")
-                LabeledContent("Battery", value: dev.battery.map { "\(Int($0))%" } ?? "Not reported")
+                LabeledContent("Battery", value: dev.battery.map { "\(Int($0.rounded()))%" } ?? "Not reported")
                 LabeledContent("Last sync", value: dev.lastUpload.map { DateText.ago($0) } ?? "No sync yet")
             } header: {
                 Text("Your band")
@@ -290,64 +336,73 @@ struct DashboardView: View {
             }
         }
     }
+}
 
-    private var notLinked: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("No band linked yet").font(.headline)
-                Text("Pair your Sensor Bio band on the Band tab, or try the recorded demo week.")
-                    .foregroundStyle(.secondary)
-                Button("Use the demo band") {
-                    Task {
-                        let _: BandLinkResponse? = try? await app.api.post("/api/band/demo")
-                        try? await app.reloadMe()
-                        await load()
+/// "Right now": presence, bedtime countdown, private sitting check, reminders line.
+private struct RightNowSection: View {
+    @Environment(AppModel.self) private var app
+    let now: NowResponse
+
+    var body: some View {
+        if now.presence != nil || now.bedtime != nil || now.movement != nil {
+            Section("Right now") {
+                if let p = now.presence {
+                    Text("\(p.emoji ?? "🟢")  \(p.label)\(p.detail.map { " · \($0)" } ?? "")").fontWeight(.medium)
+                    if p.inferred == true {
+                        Muted("Estimated from your usual sleep hours and no recent movement. Your band's data arrives when your phone syncs.")
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                if let bed = now.bedtime, let usual = bed.usualTime {
+                    Text("🌙 Usual bedtime \(DateText.clock(usual))\(bedtimeWhen(bed.minutesFromBedtime))")
+                    Muted(bed.source == "personal" ? "From your recent nights." : "A default until your band has a few nights of sleep.")
+                }
+                if let mv = now.movement, now.presence?.status != "asleep" {
+                    if mv.sitting == true {
+                        Text("🪑 Sitting for \(DateText.duration(minutes: mv.stillMin.map(Double.init))) · no new steps across syncs")
+                    } else {
+                        Text("👟 \(Fmt.int(mv.stepsToday)) steps today\(mv.stillMin.flatMap { $0 > 0 ? " · no new steps in \($0) min" : nil } ?? "")")
+                    }
+                    Muted("Checked from your band's syncs (last sync \(DateText.ago(mv.lastSync))).")
+                }
+                Button(remindersLine) { app.go(.you) }
             }
-            .padding(.vertical, 6)
         }
     }
 
-    // MARK: data
+    private func bedtimeWhen(_ m: Int?) -> String {
+        guard let m else { return "" }
+        if m < 0 { return " · in \(DateText.duration(minutes: Double(-m)))" }
+        if m <= 180 { return " · \(DateText.duration(minutes: Double(m))) ago" }
+        return ""
+    }
 
-    private func load() async {
-        loading = true
-        defer { loading = false }
-        do {
-            dash = try await app.api.get("/api/dashboard")
-            error = nil
-            if dash?.linked == true {
-                now = try? await app.api.get("/api/me/now")
-            }
-        } catch {
-            self.error = error.localizedDescription
-        }
+    private var remindersLine: String {
+        let r = now.reminders
+        let on = [r?.bedtimeReminder == true ? "wind-down" : nil, r?.moveReminder == true ? "move" : nil,
+                  r?.waterReminder == true ? "water" : nil].compactMap { $0 }
+        return on.isEmpty ? "Reminders are off. Change" : "Reminders on: \(on.joined(separator: ", ")). Change"
     }
 }
 
 struct SleepStagesBar: View {
-    let sleep: SleepNight
+    let night: SleepNight
+
+    private var stages: [(String, Double, Color)] {
+        [("Deep", night.deepMin ?? 0, Color(red: 0.23, green: 0.25, blue: 0.62)),
+         ("Light", night.lightMin ?? 0, Color(red: 0.36, green: 0.56, blue: 0.84)),
+         ("REM", night.remMin ?? 0, Color(red: 0.31, green: 0.71, blue: 0.79)),
+         ("Awake", night.awakeMin ?? 0, Color.warn)]
+    }
 
     var body: some View {
-        let stages: [(String, Double, Color)] = [
-            ("Deep", sleep.deepMin ?? 0, .indigo),
-            ("Light", sleep.lightMin ?? 0, .blue),
-            ("REM", sleep.remMin ?? 0, .cyan),
-            ("Awake", sleep.awakeMin ?? 0, .orange),
-        ]
         let total = stages.reduce(0) { $0 + $1.1 }
         if total > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 GeometryReader { geo in
                     HStack(spacing: 2) {
-                        ForEach(stages, id: \.0) { stage in
-                            if stage.1 > 0 {
-                                RoundedRectangle(cornerRadius: 3)
-                                    .fill(stage.2)
-                                    .frame(width: max(geo.size.width * stage.1 / total - 2, 2))
-                            }
+                        ForEach(stages.filter { $0.1 > 0 }, id: \.0) { stage in
+                            RoundedRectangle(cornerRadius: 3).fill(stage.2)
+                                .frame(width: max(0, geo.size.width * stage.1 / total - 2))
                         }
                     }
                 }
@@ -355,15 +410,48 @@ struct SleepStagesBar: View {
                 HStack(spacing: 12) {
                     ForEach(stages, id: \.0) { stage in
                         HStack(spacing: 4) {
-                            Circle().fill(stage.2).frame(width: 7, height: 7)
-                            Text("\(stage.0) \(DateText.duration(minutes: stage.1))")
+                            Dot(color: stage.2, size: 7)
+                            Muted("\(stage.0) \(DateText.duration(minutes: stage.1))")
                         }
                     }
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 4)
         }
+    }
+}
+
+/// Every stored day, newest first (the website's "All days" table).
+struct AllDaysView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let days = (app.lastDashboard?.days ?? []).reversed()
+        List {
+            if days.isEmpty { Muted("No days yet.") }
+            ForEach(Array(days)) { d in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(d.day.map(DateText.dayLabel) ?? d.date).bold()
+                    HStack {
+                        cell("Sleep", DateText.duration(minutes: d.sleepMin))
+                        cell("Bedtime", d.bedHour.map { DateText.clock(hour: $0) } ?? "–")
+                        cell("Steps", Fmt.int(d.steps))
+                    }
+                    HStack {
+                        cell("Resting HR", Fmt.int(d.restingHr))
+                        cell("HRV", Fmt.int(d.restingHrv))
+                        cell("Scores", [d.sleepScore, d.recoveryScore, d.activityScore].map(Fmt.int).joined(separator: " / "))
+                    }
+                }
+            }
+        }
+        .navigationTitle("All days")
+    }
+
+    private func cell(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading) {
+            Muted(title)
+            Text(value)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
