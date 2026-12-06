@@ -297,7 +297,7 @@ fun MobilityScreen(onBack: () -> Unit) {
                     SectionCard("Your results") { SessionSummary(s.session, onDelete = null) }
                     Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ stage = Stage.History }) { Text("Done") }
-                        OutlinedButton({ stage = Stage.Setup }) { Text("Check the other arm") }
+                        OutlinedButton({ side = if (side == "left") "right" else "left"; stage = Stage.Setup }) { Text("Check the other arm") }
                     }
                 }
             }

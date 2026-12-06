@@ -303,3 +303,13 @@ def test_join_link_hands_off_to_app(client, monkeypatch):
     links = client.get("/.well-known/assetlinks.json").json()
     assert links[0]["target"] == {"namespace": "android_app", "package_name": "com.tethered.app",
                                   "sha256_cert_fingerprints": ["AB:CD"]}
+
+
+def test_apple_app_site_association(client, monkeypatch):
+    assert client.get("/.well-known/apple-app-site-association").status_code == 404
+    import app.main as main
+    monkeypatch.setattr(main, "IOS_APP_ID", "TEAM123.com.tethered.app")
+    aasa = client.get("/.well-known/apple-app-site-association")
+    assert aasa.headers["content-type"].startswith("application/json")
+    assert aasa.json()["applinks"]["details"][0] == {"appIDs": ["TEAM123.com.tethered.app"],
+                                                     "components": [{"/": "/join/*"}]}

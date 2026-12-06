@@ -16,13 +16,16 @@ CHECKIN_QUIET_HOURS = 6     # after someone checks in, others aren't prompted fo
 # ------------------------------------------------------------------ website / accounts
 PUBLIC_URL = os.environ.get("CARECIRCLE_PUBLIC_URL", "http://localhost:8000").rstrip("/")
 SESSION_COOKIE = "cc_session"
-# The Android app's URL scheme: Sensor Bio sign-in and invite links hand back to the app with it.
+# The apps' URL scheme (Android and iOS): Sensor Bio sign-in and invite links hand back to the app with it.
 APP_SCHEME = os.environ.get("CARECIRCLE_APP_SCHEME", "tethered")
 # Android App Links: when both are set, /.well-known/assetlinks.json lets https invite links
 # (PUBLIC_URL/join/CODE) open the app directly. The fingerprint is the SHA-256 of the app's
 # signing certificate (comma-separate several, e.g. debug and release).
 ANDROID_PACKAGE = os.environ.get("CARECIRCLE_ANDROID_PACKAGE", "com.tethered.app")
 ANDROID_CERT_SHA256 = [f.strip() for f in os.environ.get("CARECIRCLE_ANDROID_CERT_SHA256", "").split(",") if f.strip()]
+# iOS universal links: "<TEAMID>.com.tethered.app". When set, /.well-known/apple-app-site-association
+# lets https invite links open the iOS app directly.
+IOS_APP_ID = os.environ.get("CARECIRCLE_IOS_APP_ID", "").strip()
 SESSION_DAYS = 30
 # How often the server re-checks everyone's band data for status changes (0 = off).
 REFRESH_MINUTES = int(os.environ.get("CARECIRCLE_REFRESH_MINUTES", "30"))

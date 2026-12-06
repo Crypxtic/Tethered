@@ -1,0 +1,81 @@
+[
+ {
+  "id": 1,
+  "created_at": "2026-12-06T05:27:54+00:00",
+  "side": "right",
+  "source": "phone",
+  "status": "done",
+  "zeroed_at": "2026-12-06T05:27:54+00:00",
+  "completed_at": "2026-12-06T05:27:54+00:00",
+  "calibration": {
+   "reference": [
+    0.999997,
+    0.000243,
+    -0.002487
+   ],
+   "gravity": 9.81691,
+   "raw_mean": [
+    9.81496,
+    0.00194,
+    -0.02511
+   ],
+   "still_fraction": 1.0,
+   "samples": 150,
+   "rate_hz": 50.0
+  },
+  "results": [
+   {
+    "movement": "flexion",
+    "label": "Forward raise (flexion)",
+    "angle": 150.0,
+    "normal": {
+     "typical": 180,
+     "lower": 160
+    },
+    "percent_of_typical": 83,
+    "status": "slightly_under",
+    "held_s": 2.1,
+    "position_cm": {
+     "x": 28.2,
+     "y": 0.0,
+     "z": 48.8,
+     "relative_to": "shoulder"
+    },
+    "spherical": {
+     "r_cm": 56.4,
+     "polar_deg": 30.0,
+     "azimuth_deg": 0.0
+    }
+   },
+   {
+    "movement": "abduction",
+    "label": "Side raise (abduction)",
+    "angle": 140.1,
+    "normal": {
+     "typical": 180,
+     "lower": 160
+    },
+    "percent_of_typical": 78,
+    "status": "slightly_under",
+    "held_s": 2.2,
+    "position_cm": {
+     "x": -0.0,
+     "y": -36.2,
+     "z": 43.3,
+     "relative_to": "shoulder"
+    },
+    "spherical": {
+     "r_cm": 56.4,
+     "polar_deg": 39.9,
+     "azimuth_deg": -90.0
+    }
+   }
+  ],
+  "summary": {
+   "status": "slightly_under",
+   "text": "A little under the normal range: Forward raise (flexion), Side raise (abduction)",
+   "height_cm": 170.0,
+   "height_known": true
+  }
+ }
+]

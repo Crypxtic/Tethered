@@ -16,9 +16,9 @@ To use the old circle demo over HTTP (`X-User-Id` header auth and `POST /sim/res
 the server with `CARECIRCLE_DEMO=1`. Both are off by default because they let anyone act as
 anyone, and `/sim/reset` wipes the database, website accounts included.
 
-## Website (Tethered), superseded by the Android app
+## Website (Tethered), superseded by the apps
 
-The Android app in `../android` now does everything the website did. The site in `web/` is still
+The Android app (`../android`) and the iOS app (`../ios`) now do everything the website did, the same way on both. The site in `web/` is still
 served at `/` but nothing depends on it any more.
 
 Sign up / sign in → link your band → health information → personal dashboard.
@@ -56,9 +56,9 @@ For bands that belong to your Sensor Bio organization, people don't have to sign
 The admin step is deliberate: sign-up doesn't verify emails, so matching by email alone would let anyone
 read someone else's band. Data is then read with `Authorization: APIKey …` plus `user_id=<their Sensor Bio id>`.
 
-### Android app and the Sensor Bio SDK
-The Android app (`../android`) is the way to use Tethered: everything the website did works there.
-It pairs bands over Bluetooth with the Sensor Bio Android SDK, which needs a single-use token minted
+### Android and iOS apps and the Sensor Bio SDK
+The apps (`../android`, `../ios`) are the way to use Tethered: everything the website did works in both.
+They pair bands over Bluetooth with the Sensor Bio Android and iOS SDKs, which needs a single-use token minted
 with your SDK key. The key must stay server-side:
 ```powershell
 $env:SENSORBIO_SDK_KEY="sbsk_..."; uvicorn app.main:app --host 0.0.0.0
@@ -73,9 +73,10 @@ $env:SENSORBIO_SDK_KEY="sbsk_..."; uvicorn app.main:app --host 0.0.0.0
 - Invite links are `{CARECIRCLE_PUBLIC_URL}/join/CODE`. With `CARECIRCLE_ANDROID_CERT_SHA256` set
   (and `CARECIRCLE_ANDROID_PACKAGE`, default `com.tethered.app`), `/.well-known/assetlinks.json` makes
   them open the app directly. Otherwise `/join/CODE` is a small page that hands off to
-  `tethered://join/CODE` and shows the code.
+  `tethered://join/CODE` and shows the code. For iOS, `CARECIRCLE_IOS_APP_ID` (`<TEAMID>.com.tethered.app`)
+  serves `/.well-known/apple-app-site-association` for universal links.
 
-See `android/README.md`.
+See `android/README.md` and `ios/README.md`.
 
 ### Live status and bedtime
 - **Right now** (dashboard and group cards): *Working out* (e.g. "Out for a run"), *Likely asleep*, *Around*
