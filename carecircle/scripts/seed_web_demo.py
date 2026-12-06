@@ -158,10 +158,18 @@ def seed() -> dict:
         print("The demo cast is already there. Run with --reset to rebuild it.")
         return {}
 
+    try:
+        return _add_cast()
+    except Exception:
+        remove_cast()   # don't leave half a cast behind: it would block the next run
+        raise
+
+
+def _add_cast() -> dict:
     clients: dict[str, TestClient] = {}
     ids: dict[str, int] = {}
     for name, (source, profile) in PEOPLE.items():
-        c = TestClient(app, base_url="http://localhost")
+        c = TestClient(app, base_url="https://localhost")  # https: the session cookie may be Secure-only
         r = c.post("/api/auth/signup", json={"name": name, "email": email(name), "password": PASSWORD})
         r.raise_for_status()
         ids[name] = r.json()["id"]

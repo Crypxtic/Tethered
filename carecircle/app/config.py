@@ -22,7 +22,9 @@ PROMPT_COOLDOWN_HOURS = 24  # a supporter gets at most one prompt per person per
 CHECKIN_QUIET_HOURS = 6     # after someone checks in, others aren't prompted for a while
 
 # ------------------------------------------------------------------ website / accounts
-PUBLIC_URL = os.environ.get("CARECIRCLE_PUBLIC_URL", "http://localhost:8000").rstrip("/")
+# On Render, RENDER_EXTERNAL_URL is the site's own https address; set CARECIRCLE_PUBLIC_URL for a custom domain.
+PUBLIC_URL = (os.environ.get("CARECIRCLE_PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL")
+              or "http://localhost:8000").rstrip("/")
 SESSION_COOKIE = "cc_session"
 SESSION_DAYS = 30
 # How often the server re-checks everyone's band data for status changes (0 = off).

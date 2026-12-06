@@ -1,0 +1,48 @@
+# Render blueprint for the Tethered website (carecircle/).
+# Deploy: Render dashboard → New → Blueprint → pick this repo. Render asks for the values
+# marked `sync: false` (keep them out of git); everything else comes from here.
+services:
+  - type: web
+    name: tethered
+    runtime: python
+    rootDir: carecircle
+    # A saved disk (for the SQLite database) needs a paid plan; free plans lose every
+    # account and group on each deploy or restart.
+    plan: starter
+    region: ohio
+    branch: fixedUIIOS
+    buildCommand: pip install -r requirements.txt
+    # SEED_DEMO=1 adds the demo cast on start (skipped once it's there).
+    startCommand: >-
+      sh -c 'if [ "$SEED_DEMO" = "1" ]; then python -m scripts.seed_web_demo; fi;
+      exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --proxy-headers --forwarded-allow-ips "*"'
+    healthCheckPath: /
+    autoDeploy: true
+    disk:
+      name: tethered-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: CARECIRCLE_DB
+        value: /var/data/carecircle.db
+      - key: CARECIRCLE_SECURE_COOKIES
+        value: "1"
+      - key: CARECIRCLE_TZ
+        value: America/Chicago
+      - key: SEED_DEMO
+        value: "1"
+      # The site's address is picked up from Render automatically. Set this only for a custom domain.
+      - key: CARECIRCLE_PUBLIC_URL
+        sync: false
+      - key: CARECIRCLE_ADMIN_EMAILS
+        sync: false
+      - key: SENSORBIO_API_KEY
+        sync: false
+      - key: SENSORBIO_SDK_KEY
+        sync: false
+      - key: SENSORBIO_CLIENT_ID
+        sync: false
+      - key: SENSORBIO_CLIENT_SECRET
+        sync: false
