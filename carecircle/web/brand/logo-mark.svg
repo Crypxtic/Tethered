@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Tethered">
+  <rect width="32" height="32" rx="8" fill="#0b0d26"/>
+  <g transform="translate(1.6 1.6) scale(.9)">
+    <path d="M6 22L14 9L26 14L22 26L6 22" fill="none" stroke="#7c7cab" stroke-width="1.2"/>
+    <path d="M14 9L22 26" fill="none" stroke="#7c7cab" stroke-width="1.2"/>
+    <circle cx="6" cy="22" r="2.2" fill="#8fb0ff"/>
+    <circle cx="14" cy="9" r="3" fill="#f6cf72"/>
+    <circle cx="26" cy="14" r="2.2" fill="#7fe3cb"/>
+    <circle cx="22" cy="26" r="2.2" fill="#f29bd2"/>
+  </g>
+</svg>
