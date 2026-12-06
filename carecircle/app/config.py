@@ -16,6 +16,11 @@ CHECKIN_QUIET_HOURS = 6     # after someone checks in, others aren't prompted fo
 # ------------------------------------------------------------------ website / accounts
 PUBLIC_URL = os.environ.get("CARECIRCLE_PUBLIC_URL", "http://localhost:8000").rstrip("/")
 SESSION_COOKIE = "cc_session"
+# The iOS app's URL scheme: Sensor Bio sign-in and invite links hand back to the app with it.
+APP_SCHEME = os.environ.get("CARECIRCLE_APP_SCHEME", "tethered")
+# "<TeamID>.<bundle id>" of the iOS app. When set, /.well-known/apple-app-site-association lets
+# https invite links (PUBLIC_URL/join/CODE) open the app directly (universal links).
+IOS_APP_ID = os.environ.get("CARECIRCLE_IOS_APP_ID", "")
 SESSION_DAYS = 30
 # How often the server re-checks everyone's band data for status changes (0 = off).
 REFRESH_MINUTES = int(os.environ.get("CARECIRCLE_REFRESH_MINUTES", "30"))

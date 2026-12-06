@@ -6,6 +6,7 @@ struct DashboardView: View {
     @State private var dash: Dashboard?
     @State private var now: NowResponse?
     @State private var error: String?
+    @State private var relink: String?
     @State private var loading = false
 
     var body: some View {
@@ -13,7 +14,16 @@ struct DashboardView: View {
             if let error {
                 Section { ErrorBanner(message: error) }
             }
-            if let dash {
+            if let relink {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Reconnect your band").font(.headline)
+                        Text(relink).foregroundStyle(.secondary)
+                        Button("Go to Band") { app.tab = .band }.buttonStyle(.borderedProminent)
+                    }
+                    .padding(.vertical, 4)
+                }
+            } else if let dash {
                 if dash.linked {
                     linkedContent(dash)
                 } else {
@@ -32,8 +42,17 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func linkedContent(_ d: Dashboard) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Hi \(app.me?.name.components(separatedBy: " ").first ?? "there")").font(.title2.bold())
+                Text(headerLine(d)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
         if let note = d.note {
-            Section { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            Section {
+                Text(note).font(.footnote).foregroundStyle(.secondary)
+                Button("Connect my band") { app.tab = .band }.font(.footnote)
+            }
         }
 
         Section {
@@ -49,12 +68,17 @@ struct DashboardView: View {
                 }
             }
             .padding(.vertical, 4)
+            if (d.signals ?? []).isEmpty {
+                Text("Nothing stands out compared with your usual. Nice and steady.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             ForEach(d.signals ?? [], id: \.self) { s in
                 Label(s.text, systemImage: StateStyle.categoryIcon(s.category))
                     .font(.subheadline)
+                    .foregroundStyle((s.severity ?? 1) >= 2 ? Color.orange : Color.primary)
             }
         } footer: {
-            Text("Wellness patterns, not diagnoses.")
+            Text("Compared with your usual (below). These are wellness patterns, not medical advice.")
         }
 
         if let now, now.presence != nil || now.movement?.sitting == true || now.bedtime?.usualTime != nil {
@@ -65,10 +89,25 @@ struct DashboardView: View {
                           systemImage: "figure.stand")
                         .font(.subheadline)
                 }
-                if let bed = now.bedtime?.usualTime {
-                    Label("Usual bedtime \(bed)", systemImage: "moon.zzz")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                if let p = now.presence, p.inferred == true {
+                    Text("Estimated from your usual sleep hours and no recent movement. Your band's data arrives when your phone syncs.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
+                if let b = now.bedtime, let usual = b.usualTime {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Usual bedtime \(DateText.clock(usual))\(bedtimeWhen(b.minutesFromBedtime))", systemImage: "moon.zzz")
+                            .font(.subheadline)
+                        Text(b.source == "personal" ? "From your recent nights." : "A default until your band has a few nights of sleep.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if let m = now.movement, m.sitting != true, now.presence?.status != "asleep", let steps = m.stepsToday {
+                    Label("\(formatNumber(steps)) steps today\(m.stillMin.map { $0 > 0 ? " · no new steps in \($0) min" : "" } ?? "")",
+                          systemImage: "shoeprints.fill")
+                        .font(.subheadline)
+                }
+                Button(remindersLine(now.reminders)) { app.tab = .you }
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
 
@@ -135,8 +174,16 @@ struct DashboardView: View {
         if let v = d.vitals {
             Section("Heart") {
                 HStack {
-                    Metric(title: "Resting HR", value: formatNumber(v.restingHr), unit: "bpm", systemImage: "heart")
-                    Metric(title: "HRV", value: formatNumber(v.hrv), unit: "ms", systemImage: "waveform.path.ecg")
+                    VStack(alignment: .leading) {
+                        Metric(title: "Resting HR", value: formatNumber(v.restingHr), unit: "bpm", systemImage: "heart")
+                        Text(vsUsual(v.restingHr, BaselineMetric.restingHr.entry(in: d.baseline), unit: " bpm"))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading) {
+                        Metric(title: "HRV", value: formatNumber(v.hrv), unit: "ms", systemImage: "waveform.path.ecg")
+                        Text(vsUsual(v.hrv, BaselineMetric.restingHrv.entry(in: d.baseline), unit: " ms"))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
                 HStack {
                     Metric(title: "SpO₂", value: formatNumber(v.spo2), unit: "%", systemImage: "lungs")
@@ -147,6 +194,33 @@ struct DashboardView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
+        }
+
+        Section {
+            ForEach(BaselineMetric.allCases) { metric in
+                let entry = metric.entry(in: d.baseline)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(metric.label)
+                        Spacer()
+                        Text(metric.format(entry?.value)).monospacedDigit().bold()
+                        Text(entry?.sourceLabel ?? "–")
+                            .font(.caption2)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Capsule().fill(Color(.secondarySystemFill)))
+                    }
+                    if let why = entry?.why {
+                        Text(why).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            NavigationLink("All days") { AllDaysView(days: d.days ?? []) }
+            Button("Status history") { app.tab = .activity }
+            Button("Update health information") { app.tab = .you }
+        } header: {
+            Text("Your usual")
+        } footer: {
+            Text("Built from \(d.historyDays ?? 0) day\(d.historyDays == 1 ? "" : "s") of your data, plus your health information while there isn't much history yet.")
         }
 
         if let dev = d.device {
@@ -164,20 +238,47 @@ struct DashboardView: View {
     private var notLinked: some View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
-                Text("No band linked yet").font(.headline)
-                Text("Pair your Sensor Bio band on the Band tab, or try the recorded demo week.")
+                Text("No band linked").font(.headline)
+                Text("Link a Sensor Bio band to see your own sleep, heart and activity here. Without one you can still be part of groups and look out for others.")
                     .foregroundStyle(.secondary)
-                Button("Use the demo band") {
-                    Task {
-                        let _: BandLinkResponse? = try? await app.api.post("/api/band/demo")
-                        try? await app.reloadMe()
-                        await load()
-                    }
+                HStack {
+                    Button("Link a band") { app.tab = .band }.buttonStyle(.borderedProminent)
+                    Button("Go to groups") { app.tab = .groups }.buttonStyle(.bordered)
                 }
-                .buttonStyle(.borderedProminent)
             }
             .padding(.vertical, 6)
         }
+    }
+
+    // MARK: text helpers
+
+    private func headerLine(_ d: Dashboard) -> String {
+        var parts: [String] = []
+        if let day = d.asOf.flatMap(DateText.day) { parts.append(day.formatted(date: .abbreviated, time: .omitted)) }
+        if let type = d.device?.type { parts.append(type) }
+        if let b = d.device?.battery { parts.append("battery \(Int(b))%") }
+        if let up = d.device?.lastUpload { parts.append("synced \(DateText.ago(up))") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func vsUsual(_ value: Double?, _ base: BaselineEntry?, unit: String) -> String {
+        guard let value, let usual = base?.value else { return "" }
+        let diff = Int((value - usual).rounded())
+        if diff == 0 { return "Same as your usual" }
+        return "\(diff > 0 ? "+" : "")\(diff)\(unit) vs your usual"
+    }
+
+    private func bedtimeWhen(_ minutes: Int?) -> String {
+        guard let m = minutes else { return "" }
+        if m < 0 { return " · in \(DateText.duration(minutes: Double(-m)))" }
+        if m <= 180 { return " · \(DateText.duration(minutes: Double(m))) ago" }
+        return ""
+    }
+
+    private func remindersLine(_ r: ReminderSettings?) -> String {
+        let on = [(r?.bedtimeReminder, "wind-down"), (r?.moveReminder, "move"), (r?.waterReminder, "water")]
+            .filter { $0.0 == true }.map(\.1)
+        return on.isEmpty ? "Reminders are off. Change" : "Reminders on: \(on.joined(separator: ", ")). Change"
     }
 
     // MARK: data
@@ -188,11 +289,49 @@ struct DashboardView: View {
         do {
             dash = try await app.api.get("/api/dashboard")
             error = nil
+            relink = nil
             if dash?.linked == true {
                 now = try? await app.api.get("/api/me/now")
             }
+        } catch let e as APIError where e.status == 409 {
+            relink = e.message
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Every stored day, newest first (the website's "All days" table).
+struct AllDaysView: View {
+    let days: [DayRecord]
+
+    var body: some View {
+        List(Array(days.reversed())) { d in
+            VStack(alignment: .leading, spacing: 6) {
+                Text(d.day?.formatted(date: .complete, time: .omitted) ?? d.date).font(.headline)
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                    GridRow {
+                        cell("Sleep", DateText.duration(minutes: d.sleepMin))
+                        cell("Bedtime", d.bedHour.map { DateText.clock(hour: $0) } ?? "–")
+                        cell("Steps", formatNumber(d.steps))
+                    }
+                    GridRow {
+                        cell("Resting HR", formatNumber(d.restingHr))
+                        cell("HRV", formatNumber(d.restingHrv))
+                        cell("Scores", [d.sleepScore, d.recoveryScore, d.activityScore].map { formatNumber($0) }.joined(separator: " / "))
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .navigationTitle("All days")
+        .overlay { if days.isEmpty { ContentUnavailableView("No days yet", systemImage: "calendar") } }
+    }
+
+    private func cell(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.subheadline.monospacedDigit())
         }
     }
 }

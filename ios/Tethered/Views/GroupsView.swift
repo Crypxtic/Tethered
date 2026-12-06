@@ -39,13 +39,13 @@ struct GroupsView: View {
             }
         }
         .sheet(isPresented: $showNew) {
-            NewGroupSheet { _ in
-                Task { await load() }
+            NewGroupSheet { id in
+                Task { await load(); app.openGroup(id) }
             }
         }
         .sheet(isPresented: $showJoin) {
-            JoinGroupSheet { _ in
-                Task { await load() }
+            JoinGroupSheet { id in
+                Task { await load(); app.openGroup(id) }
             }
         }
         .refreshable { await load() }
@@ -136,12 +136,14 @@ struct NewGroupSheet: View {
 }
 
 struct JoinGroupSheet: View {
+    var initialCode: String = ""
+    var joined: (Int) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    var joined: (Int) -> Void
     @State private var code = ""
     @State private var preview: InvitePreview?
     @State private var error: String?
+    @State private var joining = false
 
     var body: some View {
         NavigationStack {
@@ -155,34 +157,48 @@ struct JoinGroupSheet: View {
                 }
                 if let p = preview {
                     Section {
-                        LabeledContent("Group", value: p.group.name)
-                        LabeledContent("Invited by", value: p.invitedBy)
-                        LabeledContent("Members", value: "\(p.group.memberCount)")
-                        Button(p.alreadyMember ? "You're already in this group" : "Join \(p.group.name)") {
-                            Task { await accept() }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Join \(p.group.name)?").font(.headline)
+                            Text("\(p.invitedBy) invited you. \(p.group.memberCount) \(p.group.memberCount == 1 ? "person is" : "people are") in it.")
+                            Text(p.group.kind == "care"
+                                 ? "This group is about \(p.invitedBy). You'll see what they choose to share and can check in on them. Your own data isn't shared here."
+                                 : "To start, the group only sees a one-word summary of how you're doing (no numbers). You can change what you share or pause it any time.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
-                        .disabled(p.alreadyMember)
+                        .padding(.vertical, 4)
+                        if p.alreadyMember {
+                            Button("You're already in this group. Open it") { finish(p.group.id) }
+                        } else {
+                            Button("Join group") { Task { await accept() } }.bold().disabled(joining)
+                        }
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
             .navigationTitle("Join a group")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Not now") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Look up") { Task { await lookUp() } }.disabled(cleanCode.isEmpty)
+                }
+            }
+            .task {
+                if !initialCode.isEmpty && code.isEmpty {
+                    code = initialCode
+                    await lookUp()
                 }
             }
         }
     }
 
-    /// Accepts "ABCD-2345", "abcd2345" or a full ".../#/join/ABCD-2345" link.
+    /// Accepts "ABCD-2345", "abcd2345" or a full ".../join/ABCD-2345" link.
     private var cleanCode: String {
         let last = code.split(separator: "/").last.map(String.init) ?? code
         return last.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func lookUp() async {
+        guard !cleanCode.isEmpty else { return }
         do {
             preview = try await app.api.get("/api/invites/\(cleanCode)")
             error = nil
@@ -193,10 +209,16 @@ struct JoinGroupSheet: View {
     }
 
     private func accept() async {
+        joining = true
+        defer { joining = false }
         do {
             let r: AcceptedInvite = try await app.api.post("/api/invites/\(cleanCode)/accept")
-            dismiss()
-            joined(r.groupId)
+            finish(r.groupId)
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func finish(_ groupID: Int) {
+        dismiss()
+        joined(groupID)
     }
 }

@@ -1,24 +1,68 @@
 import Foundation
 import Observation
 
-/// App-wide state: which server we talk to and who is signed in.
+enum AppTab: Hashable { case today, groups, band, activity, you }
+
+/// App-wide state: which server we talk to, who is signed in, and where the app is showing.
 @MainActor
 @Observable
 final class AppModel {
     enum Phase: Equatable { case launching, signedOut, onboarding, ready }
 
     static let defaultServer = "http://localhost:8000"
+    static let urlScheme = "tethered"
     private static let serverKey = "tethered.serverURL"
+    private static let inviteKey = "tethered.pendingInvite"
 
     private(set) var phase: Phase = .launching
     private(set) var me: Me?
     var serverURL: String
     let api: APIClient
 
+    // navigation
+    var tab: AppTab = .today
+    var groupsPath: [Int] = []
+    /// An invite opened from a link, kept through sign-up and setup (like the website did).
+    var pendingInvite: String? {
+        didSet { UserDefaults.standard.set(pendingInvite, forKey: Self.inviteKey) }
+    }
+
     init() {
         let saved = UserDefaults.standard.string(forKey: Self.serverKey) ?? Self.defaultServer
         serverURL = saved
         api = APIClient(baseURL: URL(string: saved) ?? URL(string: Self.defaultServer)!)
+        pendingInvite = UserDefaults.standard.string(forKey: Self.inviteKey)
+    }
+
+    // MARK: links
+
+    /// `tethered://join/ABCD-2345` or an https invite link `<server>/join/ABCD-2345` (universal link).
+    func handle(url: URL) {
+        let parts = url.pathComponents.filter { $0 != "/" }
+        if url.scheme == Self.urlScheme, url.host() == "join", let code = parts.first {
+            pendingInvite = code
+        } else if ["http", "https"].contains(url.scheme ?? ""), parts.count == 2, parts[0] == "join" {
+            pendingInvite = parts[1]
+        }
+    }
+
+    func openGroup(_ id: Int) {
+        tab = .groups
+        groupsPath = [id]
+    }
+
+    /// Notification links are server paths: "/groups/5", "/dashboard", "/history", "/profile".
+    func open(link: String?) {
+        guard let link else { return }
+        let parts = link.split(separator: "/").map(String.init)
+        switch parts.first {
+        case "groups": if parts.count > 1, let id = Int(parts[1]) { openGroup(id) } else { tab = .groups }
+        case "dashboard": tab = .today
+        case "history": tab = .activity
+        case "profile", "setup": tab = .you
+        case "join": if parts.count > 1 { pendingInvite = parts[1] }
+        default: break
+        }
     }
 
     // MARK: session
@@ -60,6 +104,8 @@ final class AppModel {
         let _: OK? = try? await api.post("/api/auth/logout")
         HTTPCookieStorage.shared.cookies(for: api.baseURL)?.forEach(HTTPCookieStorage.shared.deleteCookie)
         me = nil
+        tab = .today
+        groupsPath = []
         phase = .signedOut
     }
 

@@ -1,80 +1,176 @@
+import AuthenticationServices
 import Charts
 import SensorBioSDK
 import SwiftUI
 
-/// Band setup and status: Sensor Bio sign-in (via our server's SDK token), Bluetooth pairing,
-/// device state, sync progress and live heart rate. Also the demo band and unlinking.
+/// Band setup and status: link your band to your Tethered account (Sensor Bio sign-in,
+/// your organization, or the demo week), and pair it to this phone over Bluetooth with the
+/// Sensor Bio SDK (sign-in via our server's SDK token, pairing, device state, live heart rate).
 struct BandView: View {
+    var setupMode = false
     @Environment(AppModel.self) private var app
     @EnvironmentObject private var band: BandManager
+    @Environment(\.webAuthenticationSession) private var webAuth
     @State private var error: String?
+    @State private var notice: String?
+    @State private var busy = false
     @State private var confirmForget = false
+    @State private var confirmUnlink = false
 
     var body: some View {
         List {
             if let msg = error ?? band.lastError {
                 Section { ErrorBanner(message: msg) }
             }
+            if let notice {
+                Section { Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+            }
 
             serverLink
 
             if app.me?.sdkAvailable == true {
                 sdkSection
-            } else {
+            } else if !setupMode {
                 Section("Pair over Bluetooth") {
                     Text("Bluetooth pairing needs a Sensor Bio SDK key on the Tethered server (SENSORBIO_SDK_KEY).")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
-        .navigationTitle("Band")
+        .navigationTitle(setupMode ? "" : "Band")
         .refreshable { try? await app.reloadMe() }
         .confirmationDialog("Forget this band?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget band", role: .destructive) { Task { await band.signOut() } }
         } message: {
             Text("This unpairs the band, signs this phone out of Sensor Bio and clears band data stored on the phone.")
         }
+        .confirmationDialog("Unlink this band?", isPresented: $confirmUnlink, titleVisibility: .visible) {
+            Button("Unlink", role: .destructive) {
+                Task { await call(done: "Band unlinked") { let _: BandLinkResponse = try await app.api.delete("/api/band") } }
+            }
+        } message: {
+            Text("Your dashboard will be empty until you link one again.")
+        }
     }
 
-    // MARK: server-side link (what the dashboard and groups read)
+    // MARK: Tethered account link (what the dashboard and groups read)
 
     @ViewBuilder
     private var serverLink: some View {
-        Section {
-            if let link = app.me?.band {
-                LabeledContent("Linked", value: link.displayName)
-                if let synced = link.lastSyncedAt {
-                    LabeledContent("Server last read it", value: DateText.ago(synced))
+        let me = app.me
+        let link = me?.band
+        if let link {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(linkTitle(link), systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.headline)
+                    Text(link.provider == "sensorbio"
+                         ? "Last synced \(link.lastSyncedAt.map { DateText.ago($0) } ?? "not yet")."
+                         : "Using a recorded Sensor Bio week so you can explore. Switch to your own band any time.")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
-                if link.status == "relink" {
-                    Text("Your Sensor Bio connection needs to be renewed.").foregroundStyle(.orange)
+                .padding(.vertical, 2)
+                if link.needsRelink && link.authMode != "org" {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Your Sensor Bio connection expired.").foregroundStyle(.orange)
+                        Button("Reconnect") { Task { await connectSensorBio() } }.disabled(busy)
+                    }
                 }
-                Button("Unlink from Tethered", role: .destructive) {
-                    Task { await call { let _: BandLinkResponse = try await app.api.delete("/api/band") } }
+                Button("Unlink", role: .destructive) { confirmUnlink = true }
+            } header: {
+                Text("Your band")
+            }
+        }
+
+        if link == nil || link?.provider == "demo" {
+            Section {
+                option(icon: "applewatch",
+                       title: "Connect your Sensor Bio band",
+                       text: me?.sensorbioAvailable == true
+                           ? "You'll sign in to Sensor Bio and approve access. We read your sleep, heart, activity and recovery data, and only ever show your numbers to you."
+                           : "Not available yet: this server still needs its Sensor Bio developer credentials.") {
+                    Button("Connect") { Task { await connectSensorBio() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(busy || me?.sensorbioAvailable != true)
                 }
-            } else {
-                Text("No band linked to your Tethered account yet.").foregroundStyle(.secondary)
-                Button("Use the demo band (recorded week)") {
-                    Task { await call { let _: BandLinkResponse = try await app.api.post("/api/band/demo") } }
-                }
-                if app.me?.orgAvailable == true {
-                    if app.me?.orgRequest == true {
-                        Text("Waiting for an admin to link your band through the organization.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        Button("Cancel request") {
-                            Task { await call { let _: Empty = try await app.api.delete("/api/band/org-request") } }
-                        }
-                    } else {
-                        Button("Link through your organization") {
-                            Task { await call { let _: Empty = try await app.api.post("/api/band/org-request") } }
+                if me?.orgAvailable == true {
+                    option(icon: "person.3",
+                           title: "Link through your organization",
+                           text: me?.orgRequest == true
+                               ? "Request sent. An admin will match your account to your band, and you'll get a notification when it's linked."
+                               : "If your band was set up by your care team or workplace, an admin can link it for you. No Sensor Bio sign-in needed.") {
+                        if me?.orgRequest == true {
+                            Button("Cancel request") {
+                                Task { await call { let _: Empty = try await app.api.delete("/api/band/org-request") } }
+                            }
+                            .buttonStyle(.bordered)
+                        } else {
+                            Button("Ask an admin") {
+                                Task { await call(done: "Request sent to an admin") { let _: Empty = try await app.api.post("/api/band/org-request") } }
+                            }
+                            .buttonStyle(.bordered)
                         }
                     }
                 }
+                if link == nil {
+                    option(icon: "play.circle",
+                           title: "Try it with a demo band",
+                           text: "No band handy? Use a real recorded week from a Sensor Bio band to look around. You can switch later.") {
+                        Button("Use demo") {
+                            Task { await call(done: "Demo band linked") { let _: BandLinkResponse = try await app.api.post("/api/band/demo") } }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            } header: {
+                Text(link == nil ? "Link your band" : "Switch to your own band")
+            } footer: {
+                Text("This is what your dashboard and groups read from.")
             }
-        } header: {
-            Text("Tethered account")
-        } footer: {
-            Text("This is what your dashboard and groups read from.")
+        }
+    }
+
+    private func linkTitle(_ link: BandLink) -> String {
+        guard link.provider == "sensorbio" else { return "Demo band linked" }
+        return link.authMode == "org" ? "Sensor Bio band linked through your organization" : "Sensor Bio band linked"
+    }
+
+    private func option<Action: View>(icon: String, title: String, text: String, @ViewBuilder action: () -> Action) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: icon).font(.headline)
+            Text(text).font(.subheadline).foregroundStyle(.secondary)
+            action()
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// Sensor Bio account sign-in (OAuth). Runs in Apple's secure sign-in sheet; the server hands the
+    /// code back to tethered://band/callback and the app finishes the link with its own session.
+    private func connectSensorBio() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let start: ConnectResponse = try await app.api.post("/api/band/connect", body: ConnectBody(app: true))
+            guard let url = URL(string: start.url) else { throw APIError(status: 0, message: "Sensor Bio sent a bad sign-in address.") }
+            let callback = try await webAuth.authenticate(
+                using: url,
+                callbackURLScheme: start.callbackScheme ?? AppModel.urlScheme,
+                preferredBrowserSession: .ephemeral)
+            let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let value = { (name: String) in items.first { $0.name == name }?.value }
+            if value("error") != nil {
+                throw APIError(status: 0, message: "Sensor Bio access wasn't approved, so nothing was linked.")
+            }
+            guard let code = value("code"), let state = value("state") else {
+                throw APIError(status: 0, message: "That link attempt expired. Please try again.")
+            }
+            let _: Me = try await app.api.post("/api/band/complete", body: CompleteBody(code: code, state: state))
+            try await app.reloadMe()
+            notice = "Sensor Bio band linked"
+            error = nil
+        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
+            // the person closed the sheet: nothing to report
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
@@ -193,11 +289,12 @@ struct BandView: View {
         }
     }
 
-    private func call(_ work: () async throws -> Void) async {
+    private func call(done: String? = nil, _ work: () async throws -> Void) async {
         do {
             try await work()
             try await app.reloadMe()
             error = nil
+            notice = done
         } catch {
             self.error = error.localizedDescription
         }

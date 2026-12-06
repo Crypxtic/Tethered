@@ -47,6 +47,8 @@ struct BandLink: Decodable, Equatable {
     let lastSyncedAt: String?
     let status: String?
 
+    var needsRelink: Bool { status == "needs_relink" }
+
     var displayName: String {
         switch provider {
         case "demo": return "Demo band (recorded week)"
@@ -57,6 +59,11 @@ struct BandLink: Decodable, Equatable {
 }
 
 struct BandLinkResponse: Decodable { let link: BandLink? }
+
+/// `POST /api/band/connect {"app": true}`: Sensor Bio's sign-in page, which hands back to `callbackScheme://band/callback`.
+struct ConnectResponse: Decodable { let url: String; let callbackScheme: String? }
+struct ConnectBody: Encodable { let app: Bool }
+struct CompleteBody: Encodable { let code: String; let state: String }
 
 /// `POST /api/band/sdk-token`: single-use credentials for `registerUser`. The SDK key never leaves the server.
 struct SDKToken: Decodable {
@@ -85,6 +92,7 @@ struct Dashboard: Decodable {
     let historyDays: Int?
     let overall: Overall?
     let signals: [Signal]?
+    let baseline: [String: BaselineEntry]?
 
     struct Goals: Decodable { let steps: Double?; let sleepMin: Double? }
     struct Scores: Decodable { let sleep: Double?; let recovery: Double?; let activity: Double? }
@@ -134,6 +142,59 @@ struct DayRecord: Decodable, Identifiable {
     var day: Date? { DateText.day(date) }
 }
 
+/// A person's "usual" for one metric. Keys arrive camel-cased by the decoder ("sleepMin", "restingHr", ...).
+struct BaselineEntry: Decodable, Equatable {
+    let value: Double?
+    let spread: Double?
+    let days: Int?
+    let source: String?           // personal | blended | profile | learning
+    let why: String?
+
+    var sourceLabel: String {
+        switch source {
+        case "personal": return "Yours"
+        case "blended": return "Learning"
+        case "profile": return "Expected"
+        case "learning": return "Not yet"
+        default: return "–"
+        }
+    }
+}
+
+/// The metrics a baseline covers, in display order.
+enum BaselineMetric: String, CaseIterable, Identifiable {
+    case sleepMin, restingHr, restingHrv, steps, bedHour
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .sleepMin: return "Sleep"
+        case .restingHr: return "Resting heart rate"
+        case .restingHrv: return "HRV"
+        case .steps: return "Steps"
+        case .bedHour: return "Bedtime"
+        }
+    }
+
+    /// Looks the entry up under either key spelling, since dictionary keys may or may not be converted.
+    func entry(in baseline: [String: BaselineEntry]?) -> BaselineEntry? {
+        guard let baseline else { return nil }
+        let snake = rawValue.replacingOccurrences(of: "([A-Z])", with: "_$1", options: .regularExpression).lowercased()
+        return baseline[rawValue] ?? baseline[snake]
+    }
+
+    func format(_ v: Double?) -> String {
+        guard let v, v.isFinite else { return "–" }
+        switch self {
+        case .sleepMin: return DateText.duration(minutes: v)
+        case .restingHr: return "\(Int(v.rounded())) bpm"
+        case .restingHrv: return "\(Int(v.rounded())) ms"
+        case .steps: return v.formatted(.number.precision(.fractionLength(0)))
+        case .bedHour: return DateText.clock(hour: v)
+        }
+    }
+}
+
 struct Overall: Decodable, Equatable {
     let state: String                 // "steady" | "off" | "rough"
     let text: String
@@ -153,6 +214,7 @@ struct NowResponse: Decodable {
     let presence: Presence?
     let bedtime: NowBedtime?
     let movement: Movement?
+    let reminders: ReminderSettings?
 }
 
 struct Presence: Decodable, Equatable {
@@ -167,6 +229,7 @@ struct NowBedtime: Decodable {
     let usualTime: String?
     let source: String?
     let inWindow: Bool?
+    let minutesFromBedtime: Int?
 }
 
 /// Private sitting detection (never shared with groups).
@@ -264,9 +327,15 @@ struct SharingUpdate: Encodable { let levels: [String: String] }
 struct Invite: Decodable, Identifiable {
     let code: String
     let url: String
+    let appUrl: String?
     let expiresAt: String
+    let uses: Int?
+    let maxUses: Int?
     var id: String { code }
 }
+
+struct PauseBody: Encodable { let hours: Double }
+struct PauseResponse: Decodable { let pausedUntil: String? }
 
 struct InvitePreview: Decodable {
     let code: String
@@ -288,6 +357,31 @@ struct ActivityItem: Decodable, Identifiable {
     let group: String?
     let groupId: Int?
     let actor: String?
+    let detail: StatusDetail?
+
+    enum CodingKeys: String, CodingKey { case id, at, kind, summary, group, groupId, actor, detail }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        at = try c.decode(String.self, forKey: .at)
+        kind = try c.decode(String.self, forKey: .kind)
+        summary = try c.decode(String.self, forKey: .summary)
+        group = try c.decodeIfPresent(String.self, forKey: .group)
+        groupId = try c.decodeIfPresent(Int.self, forKey: .groupId)
+        actor = try c.decodeIfPresent(String.self, forKey: .actor)
+        // `detail` differs per kind; only status changes carry what the app shows ("Why").
+        detail = kind == "status" ? (try? c.decodeIfPresent(StatusDetail.self, forKey: .detail)) : nil
+    }
+}
+
+/// Why a status changed: the notes and the baseline used at the time.
+struct StatusDetail: Decodable {
+    let state: String?
+    let previous: String?
+    let day: String?
+    let notes: [String]?
+    let baseline: [String: BaselineEntry]?
 }
 
 struct NotificationsResponse: Decodable {
@@ -306,3 +400,183 @@ struct AppNotification: Decodable, Identifiable {
 }
 
 struct ReadBody: Encodable { let ids: [Int]? }
+
+// MARK: - Health profile (GET/PUT /api/profile, stored metric)
+
+struct HealthProfile: Codable, Equatable {
+    var birthDate: String?            // yyyy-MM-dd
+    var sex: String?                  // female | male | intersex | prefer_not
+    var heightCm: Double?
+    var weightKg: Double?
+    var units: String = "metric"      // metric | imperial (display only)
+    var conditions: [String] = []
+    var medications: [String] = []
+    var allergies: [String] = []
+    var emergencyName: String?
+    var emergencyPhone: String?
+    var goalSteps: Int?
+    var goalSleepMin: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case birthDate, sex, heightCm, weightKg, units, conditions, medications, allergies
+        case emergencyName, emergencyPhone, goalSteps, goalSleepMin
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        birthDate = try c.decodeIfPresent(String.self, forKey: .birthDate)
+        sex = try c.decodeIfPresent(String.self, forKey: .sex)
+        heightCm = try c.decodeIfPresent(Double.self, forKey: .heightCm)
+        weightKg = try c.decodeIfPresent(Double.self, forKey: .weightKg)
+        units = try c.decodeIfPresent(String.self, forKey: .units) ?? "metric"
+        conditions = try c.decodeIfPresent([String].self, forKey: .conditions) ?? []
+        medications = try c.decodeIfPresent([String].self, forKey: .medications) ?? []
+        allergies = try c.decodeIfPresent([String].self, forKey: .allergies) ?? []
+        emergencyName = try c.decodeIfPresent(String.self, forKey: .emergencyName)
+        emergencyPhone = try c.decodeIfPresent(String.self, forKey: .emergencyPhone)
+        goalSteps = try c.decodeIfPresent(Double.self, forKey: .goalSteps).map { Int($0) }
+        goalSleepMin = try c.decodeIfPresent(Double.self, forKey: .goalSleepMin).map { Int($0) }
+    }
+
+    /// Sends every field, nulls included, so clearing a field on the phone clears it on the server.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(birthDate, forKey: .birthDate)
+        try c.encode(sex, forKey: .sex)
+        try c.encode(heightCm, forKey: .heightCm)
+        try c.encode(weightKg, forKey: .weightKg)
+        try c.encode(units, forKey: .units)
+        try c.encode(conditions, forKey: .conditions)
+        try c.encode(medications, forKey: .medications)
+        try c.encode(allergies, forKey: .allergies)
+        try c.encode(emergencyName, forKey: .emergencyName)
+        try c.encode(emergencyPhone, forKey: .emergencyPhone)
+        try c.encode(goalSteps, forKey: .goalSteps)
+        try c.encode(goalSleepMin, forKey: .goalSleepMin)
+    }
+}
+
+// MARK: - Admin (organization band linking)
+
+struct OrgUsers: Decodable {
+    let users: [OrgUser]
+}
+
+struct OrgUser: Decodable, Identifiable {
+    let id: String
+    let email: String?
+    let name: String?
+    let linkedTo: LinkedTo?
+    struct LinkedTo: Decodable { let userId: Int; let name: String }
+
+    enum CodingKeys: String, CodingKey { case id, email, name, linkedTo }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Sensor Bio member ids may be strings or numbers; the admin link API takes a string.
+        if let s = try? c.decode(String.self, forKey: .id) { id = s } else { id = String(try c.decode(Int.self, forKey: .id)) }
+        email = try c.decodeIfPresent(String.self, forKey: .email)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        linkedTo = try c.decodeIfPresent(LinkedTo.self, forKey: .linkedTo)
+    }
+}
+
+struct LinkRequests: Decodable {
+    let requests: [Request]
+    let linked: [Linked]
+
+    struct Request: Decodable, Identifiable {
+        let userId: Int
+        let email: String?
+        let requestedAt: String
+        let name: String
+        var id: Int { userId }
+    }
+
+    struct Linked: Decodable, Identifiable {
+        let userId: Int
+        let name: String
+        let email: String?
+        let externalId: String?
+        let linkedAt: String?
+        let status: String?
+        var id: Int { userId }
+    }
+}
+
+struct AdminLinkBody: Encodable { let userId: Int; let externalId: String }
+
+// MARK: - Shoulder mobility check (/api/mobility)
+
+struct MobilityProtocolStep: Decodable, Identifiable, Equatable {
+    let movement: String
+    let title: String
+    let setup: String
+    let instruction: String           // the server's "do"
+    let hold: String
+    let pose: String
+    var id: String { movement }
+
+    enum CodingKeys: String, CodingKey {
+        case movement, title, setup, hold, pose
+        case instruction = "do"
+    }
+}
+
+struct MobilityTiming: Decodable, Equatable {
+    let setupS: Double
+    let moveS: Double
+    let holdS: Double
+    let returnS: Double
+}
+
+struct MobilitySession: Decodable, Identifiable {
+    let id: Int
+    let createdAt: String
+    let side: String
+    let source: String
+    let status: String                // new | zeroed | done | failed
+    let completedAt: String?
+    let results: [MobilityResult]?
+    let summary: MobilitySummary?
+    // only on POST /sessions
+    let steps: [MobilityProtocolStep]?
+    let timing: MobilityTiming?
+
+    enum CodingKeys: String, CodingKey {
+        case id, createdAt, side, source, status, completedAt, results, summary, timing
+        case steps = "protocol"
+    }
+}
+
+struct MobilityResult: Decodable, Identifiable {
+    let movement: String
+    let label: String
+    let angle: Double?
+    let status: String?               // normal | slightly_under | under
+    let percentOfTypical: Double?
+    let error: String?
+    let normal: Normal?
+    var id: String { movement }
+    struct Normal: Decodable { let typical: Double; let lower: Double }
+}
+
+struct MobilitySummary: Decodable {
+    let status: String
+    let text: String
+}
+
+struct MobilityStart: Encodable { let side: String; let source: String }
+
+/// Accelerometer readings: t in ms, x/y/z in g (gravity included).
+struct MotionReadings: Encodable {
+    var t: [Double] = []
+    var x: [Double] = []
+    var y: [Double] = []
+    var z: [Double] = []
+}
+
+struct MobilityStep: Encodable { let movement: String; let start: Double; let end: Double }
+struct MobilityExercise: Encodable { let readings: MotionReadings; let steps: [MobilityStep] }

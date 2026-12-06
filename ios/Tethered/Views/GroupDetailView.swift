@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct GroupDetailView: View {
     let groupID: Int
@@ -48,9 +49,9 @@ struct GroupDetailView: View {
             NudgeSheet(groupID: groupID, member: m) { Task { await load() } }
         }
         .sheet(item: $invite) { inv in
-            InviteSheet(invite: inv)
+            InviteSheet(groupID: groupID, groupName: detail?.group.name ?? "this group", invite: inv)
         }
-        .sheet(isPresented: $showSharing) {
+        .sheet(isPresented: $showSharing, onDismiss: { Task { await load() } }) {
             SharingSheet(groupID: groupID, groupName: detail?.group.name ?? "this group")
         }
         .confirmationDialog("Leave \(detail?.group.name ?? "this group")?", isPresented: $confirmLeave, titleVisibility: .visible) {
@@ -82,8 +83,16 @@ struct GroupDetailView: View {
         }
     }
 
+    /// Reuses your active invite rather than minting a new code every time.
     private func makeInvite() async {
-        do { invite = try await app.api.post("/api/groups/\(groupID)/invites") } catch { self.error = error.localizedDescription }
+        do {
+            let active: [Invite] = try await app.api.get("/api/groups/\(groupID)/invites")
+            if let first = active.first {
+                invite = first
+            } else {
+                invite = try await app.api.post("/api/groups/\(groupID)/invites")
+            }
+        } catch { self.error = error.localizedDescription }
     }
 
     private func leave() async {
@@ -217,74 +226,147 @@ struct NudgeSheet: View {
 }
 
 struct InviteSheet: View {
+    let groupID: Int
+    let groupName: String
     let invite: Invite
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var copied: String?
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                Text("Share this code or link").font(.headline)
-                Text(invite.code)
-                    .font(.system(.largeTitle, design: .monospaced).bold())
-                    .textSelection(.enabled)
-                if let url = URL(string: invite.url) {
-                    ShareLink(item: url, message: Text("Join my group on Tethered with code \(invite.code)")) {
-                        Label("Share invite", systemImage: "square.and.arrow.up")
+            List {
+                Section {
+                    Text("Send this link to friends or family. They'll open it in the Tethered app, create an account (or sign in) and join.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    if let url = URL(string: invite.url) {
+                        ShareLink(item: url, message: Text("Join \(groupName) on Tethered. Code: \(invite.code)")) {
+                            Label("Share invite link", systemImage: "square.and.arrow.up")
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
+                    Button { copy(invite.url, "Link") } label: { Label("Copy link", systemImage: "link") }
                 }
-                Text("Works for 7 days or 25 people. Expires \(DateText.ago(invite.expiresAt)).")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Section {
+                    HStack {
+                        Spacer()
+                        Text(invite.code)
+                            .font(.system(.largeTitle, design: .monospaced).bold())
+                            .textSelection(.enabled)
+                            .accessibilityLabel("Invite code \(invite.code)")
+                        Spacer()
+                    }
+                    Button { copy(invite.code, "Code") } label: { Label("Copy code", systemImage: "doc.on.doc") }
+                } header: {
+                    Text("Or they can enter this code")
+                } footer: {
+                    Text("In the app: Groups → + → Join with a code.")
+                }
+                Section {
+                    Text("Works until \(DateText.date(invite.expiresAt)?.formatted(date: .abbreviated, time: .shortened) ?? invite.expiresAt)\(usesText).")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("Turn off this invite", role: .destructive) { Task { await revoke() } }
+                }
+                if let copied { Section { Label("\(copied) copied", systemImage: "checkmark").foregroundStyle(.green) } }
+                if let error { Section { Text(error).foregroundStyle(.red) } }
             }
-            .padding()
+            .navigationTitle("Invite people")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .presentationDetents([.medium])
+    }
+
+    private var usesText: String {
+        guard let uses = invite.uses, uses > 0 else { return "" }
+        return ", used \(uses) time\(uses == 1 ? "" : "s")"
+    }
+
+    private func copy(_ text: String, _ what: String) {
+        UIPasteboard.general.string = text
+        copied = what
+    }
+
+    private func revoke() async {
+        do {
+            let _: OK = try await app.api.delete("/api/groups/\(groupID)/invites/\(invite.code)")
+            dismiss()
+        } catch { self.error = error.localizedDescription }
     }
 }
 
-/// Per-group, per-category sharing levels. Groups never see numbers, only words.
+/// Per-group, per-category sharing levels, plus pausing all sharing. Groups never see numbers, only words.
 struct SharingSheet: View {
     let groupID: Int
     let groupName: String
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var sharing: Sharing?
     @State private var levels: [String: String] = [:]
     @State private var error: String?
 
-    private let categories: [(String, String)] = [
-        ("overall", "How I'm doing overall"), ("sleep", "Sleep"), ("recovery", "Recovery"),
-        ("activity", "Activity"), ("stress", "Stress"), ("presence", "Right now"),
+    private let categories: [(String, String, String)] = [
+        ("overall", "Overall", "A one-word summary, like “doing steady”."),
+        ("sleep", "Sleep", "Shorter or later nights, and your usual bedtime."),
+        ("recovery", "Recovery", "When your body seems run-down."),
+        ("activity", "Activity", "Moving less than usual."),
+        ("stress", "Stress", "Tense stretches during the day."),
+        ("presence", "Right now", "Working out, likely asleep, around. More detail says which workout."),
     ]
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    ForEach(categories, id: \.0) { cat in
-                        Picker(cat.1, selection: binding(cat.0)) {
-                            Text("Off").tag("off")
-                            Text("Summary").tag("summary")
-                            Text("More detail").tag("trend")
+                if let s = sharing {
+                    if s.tracked == false {
+                        Section {
+                            Text("This group is about someone else, so your own data isn't shared here.")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Section {
+                            ForEach(categories, id: \.0) { cat in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(cat.1).font(.subheadline.weight(.medium))
+                                    Picker(cat.1, selection: binding(cat.0)) {
+                                        Text("Off").tag("off")
+                                        Text("Summary").tag("summary")
+                                        Text("More detail").tag("trend")
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .labelsHidden()
+                                    Text(cat.2).font(.caption).foregroundStyle(.secondary)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        } footer: {
+                            Text("Nobody in \(groupName) ever sees your numbers, only words like “sleeping less than usual”. More detail adds which area and how strong.")
+                        }
+                        Section {
+                            if let until = s.pausedUntil {
+                                Text("Sharing is paused in all groups until \(DateText.date(until)?.formatted(date: .abbreviated, time: .shortened) ?? until).")
+                                    .font(.subheadline)
+                                Button("Resume sharing") { Task { await pause(hours: 0) } }
+                            } else {
+                                Button("Pause all sharing for 24 hours") { Task { await pause(hours: 24) } }
+                            }
+                        } footer: {
+                            Text("Pausing hides everything from every group right away. Asks for help still get through.")
                         }
                     }
-                } footer: {
-                    Text("Summary is a few gentle words. More detail adds direction and, for Right now, which workout. \(groupName) never sees your numbers.")
+                } else if error == nil {
+                    ProgressView()
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
-            .navigationTitle("What I share")
+            .navigationTitle("What \(groupName) sees")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } } }
+                if sharing?.tracked != false {
+                    ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } } }
+                }
             }
-            .task {
-                do {
-                    let s: Sharing = try await app.api.get("/api/groups/\(groupID)/sharing")
-                    levels = s.levels
-                } catch { self.error = error.localizedDescription }
-            }
+            .task { await load() }
         }
     }
 
@@ -292,10 +374,26 @@ struct SharingSheet: View {
         Binding(get: { levels[cat] ?? "off" }, set: { levels[cat] = $0 })
     }
 
+    private func load() async {
+        do {
+            let s: Sharing = try await app.api.get("/api/groups/\(groupID)/sharing")
+            sharing = s
+            levels = s.levels
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func save() async {
         do {
             let _: Sharing = try await app.api.put("/api/groups/\(groupID)/sharing", body: SharingUpdate(levels: levels))
             dismiss()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// Quiet mode covers every group (POST /me/pause; 0 hours resumes).
+    private func pause(hours: Double) async {
+        do {
+            let _: PauseResponse = try await app.api.post("/me/pause", body: PauseBody(hours: hours))
+            await load()
         } catch { self.error = error.localizedDescription }
     }
 }

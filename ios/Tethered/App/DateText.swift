@@ -36,6 +36,9 @@ enum DateText {
 
     static func day(_ s: String) -> Date? { dayFormatter.date(from: String(s.prefix(10))) }
 
+    /// A calendar day in the phone's own time zone, as "yyyy-MM-dd".
+    static func dayString(_ d: Date) -> String { dayFormatter.string(from: d) }
+
     /// "5 min ago", or the raw string if it can't be parsed.
     static func ago(_ s: String?) -> String {
         guard let d = date(s) else { return s ?? "" }
@@ -45,6 +48,24 @@ enum DateText {
     static func time(_ s: String?) -> String {
         guard let d = date(s) else { return "" }
         return d.formatted(date: .omitted, time: .shortened)
+    }
+
+    /// 23.5 → "11:30 PM"
+    static func clock(hour: Double) -> String {
+        let h = ((hour.truncatingRemainder(dividingBy: 24)) + 24).truncatingRemainder(dividingBy: 24)
+        var comps = DateComponents()
+        comps.hour = Int(h)
+        comps.minute = Int(((h - Double(Int(h))) * 60).rounded()) % 60
+        guard let d = Calendar.current.date(from: comps) else { return "–" }
+        return d.formatted(date: .omitted, time: .shortened)
+    }
+
+    /// "23:15" → "11:15 PM"
+    static func clock(_ hhmm: String?) -> String {
+        guard let hhmm else { return "–" }
+        let parts = hhmm.split(separator: ":").compactMap { Double($0) }
+        guard parts.count == 2 else { return hhmm }
+        return clock(hour: parts[0] + parts[1] / 60)
     }
 
     /// 452 → "7h 32m"

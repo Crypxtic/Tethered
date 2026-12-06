@@ -91,39 +91,92 @@ struct SignInView: View {
     }
 }
 
-/// First run after sign-up: a band is optional, so family can skip straight to groups.
+/// First run after sign-up: 1. link your band, 2. health information, 3. all set.
+/// A band is optional, so family can skip straight to groups.
 struct OnboardingView: View {
+    enum Step: Hashable { case profile, done }
+    @Environment(AppModel.self) private var app
+    @State private var path: [Step] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            BandView(setupMode: true)
+                .navigationTitle("Hi \(app.me?.name.components(separatedBy: " ").first ?? "there"), let's link your band")
+                .navigationBarTitleDisplayMode(.inline)
+                .safeAreaInset(edge: .bottom) {
+                    VStack(spacing: 6) {
+                        Button {
+                            path.append(.profile)
+                        } label: {
+                            Text(app.me?.band == nil ? "I don't have a band" : "Continue").bold().frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        if app.me?.band == nil {
+                            Text("No band? You can still join groups to look out for friends and family, and link one later.")
+                                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        }
+                    }
+                    .padding()
+                    .background(.bar)
+                }
+                .navigationDestination(for: Step.self) { step in
+                    switch step {
+                    case .profile:
+                        HealthProfileView(saveLabel: "Save and continue") { path.append(.done) }
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) { Button("Skip") { path.append(.done) } }
+                            }
+                    case .done:
+                        SetupDoneView()
+                    }
+                }
+        }
+        .task { try? await app.reloadMe() }
+    }
+}
+
+private struct SetupDoneView: View {
     @Environment(AppModel.self) private var app
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("Link a band to see your sleep, recovery and activity, and to let the groups you choose know how you're doing. You can also skip this and join a group just to look out for someone.")
-                        .foregroundStyle(.secondary)
-                }
-                Section("Your band") {
-                    NavigationLink {
-                        BandView()
-                    } label: {
-                        Label("Set up my band", systemImage: "applewatch")
-                    }
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
-                }
-                Section {
-                    Button(app.me?.band == nil ? "Skip for now" : "Continue") {
-                        Task {
-                            do { try await app.finishOnboarding() } catch { self.error = error.localizedDescription }
-                        }
-                    }
-                    .bold()
-                }
+        VStack(spacing: 16) {
+            Spacer()
+            Image(systemName: "checkmark.seal.fill").font(.system(size: 56)).foregroundStyle(.tint)
+            Text("You're all set").font(.title.bold())
+            Text(message).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            if let error { Text(error).foregroundStyle(.red) }
+            Spacer()
+            Button {
+                Task { await finish() }
+            } label: {
+                Text(app.pendingInvite != nil ? "Continue to your invite" : app.me?.band != nil ? "Go to my dashboard" : "Go to groups")
+                    .bold().frame(maxWidth: .infinity)
             }
-            .navigationTitle("Hi, \(app.me?.name.components(separatedBy: " ").first ?? "there")")
-            .task { try? await app.reloadMe() }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+        }
+        .padding()
+        .navigationBarBackButtonHidden(false)
+    }
+
+    private var message: String {
+        guard let band = app.me?.band else {
+            return "You can join or start a group now, and link a band later from the Band tab."
+        }
+        return band.provider == "demo"
+            ? "Your dashboard is showing the demo band. Connect your own Sensor Bio band from the Band tab whenever you're ready."
+            : "Your dashboard will keep itself up to date as your band syncs."
+    }
+
+    private func finish() async {
+        let hasBand = app.me?.band != nil
+        do {
+            try await app.finishOnboarding()
+            app.tab = hasBand ? .today : .groups   // a pending invite opens its join sheet on top
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

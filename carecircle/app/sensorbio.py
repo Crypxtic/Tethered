@@ -45,8 +45,11 @@ def redirect_uri() -> str:
 
 
 # ------------------------------------------------------------------ OAuth
-def authorize_url(user_id: int) -> str:
-    state = secrets.token_urlsafe(24)
+APP_STATE_PREFIX = "app."   # sign-ins started from the iOS app hand the code back to the app
+
+
+def authorize_url(user_id: int, app: bool = False) -> str:
+    state = (APP_STATE_PREFIX if app else "") + secrets.token_urlsafe(24)
     db.ex("DELETE FROM oauth_states WHERE user_id=?", user_id)
     db.ex("INSERT INTO oauth_states VALUES (?,?,?)", state, user_id, iso(utcnow()))
     return f"{SENSORBIO_AUTH}/authorize?" + urlencode({
@@ -56,7 +59,8 @@ def authorize_url(user_id: int) -> str:
 
 def consume_state(state: str, user_id: int) -> bool:
     row = db.q1("SELECT * FROM oauth_states WHERE state=? AND user_id=?", state, user_id)
-    db.ex("DELETE FROM oauth_states WHERE state=?", state)
+    # only the person who started it can use it up, so a leaked state can't be burned by someone else
+    db.ex("DELETE FROM oauth_states WHERE state=? AND user_id=?", state, user_id)
     if not row:
         return False
     return datetime.fromisoformat(row["created_at"]) > utcnow() - timedelta(minutes=15)
