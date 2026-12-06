@@ -26,7 +26,32 @@ def _load(derived: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     minutes = minutes.set_index("minute").sort_index()
     daily = pd.read_csv(d / "daily.csv", parse_dates=["date"])
     daily["date"] = daily["date"].dt.date
-    return minutes, daily.set_index("date").sort_index()
+    daily = daily.set_index("date").sort_index()
+    minutes, daily = _drop_charging(minutes, daily)
+    return minutes, daily
+
+
+# what a band on its charger "measures" isn't the person: leave it out
+_NOT_WHILE_CHARGING = ("steps", "active_seconds", "hr", "rr", "hrv", "bbi_hr", "bbi_rmssd", "cadence_spm")
+
+
+def _drop_charging(minutes: pd.DataFrame, daily: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    from .charging import detect
+    if "charging" not in minutes:
+        minutes["charging"] = detect(minutes)
+    c = minutes["charging"].astype(bool)
+    if "worn" in minutes:
+        minutes.loc[c, "worn"] = False
+    if "activity" in minutes:
+        minutes.loc[c, "activity"] = "not_worn"
+    for col in _NOT_WHILE_CHARGING:
+        if col in minutes:
+            minutes.loc[c, col] = float("nan")
+    per_day = minutes.groupby(minutes.index.date)
+    daily["charging_min"] = per_day["charging"].sum().reindex(daily.index).fillna(0).astype(int)
+    if "worn" in minutes and "worn_min" in daily:
+        daily["worn_min"] = per_day["worn"].sum().reindex(daily.index).fillna(daily["worn_min"])
+    return minutes, daily
 
 
 class DataSource:

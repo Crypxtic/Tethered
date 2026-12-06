@@ -95,6 +95,8 @@ def link_with_code(user_id: int, code: str) -> dict:
              external_id=NULL, last_synced_at=NULL""", user_id, iso(utcnow()))
     _save_tokens(user_id, tok)
     db.ex("DELETE FROM api_cache WHERE user_id=?", user_id)
+    for t in ("battery_snapshots", "charge_sessions"):   # a new band: the old battery history doesn't apply
+        db.ex(f"DELETE FROM {t} WHERE user_id=?", user_id)
     me = get(user_id, "/v1/user", cache=False) or {}
     ext = (me.get("data") or {}).get("id")
     db.ex("UPDATE band_links SET external_id=? WHERE user_id=?", ext, user_id)

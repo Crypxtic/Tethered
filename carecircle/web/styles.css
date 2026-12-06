@@ -344,6 +344,7 @@ dialog::backdrop { background: rgba(20, 15, 10, .45); }
 .presence .emoji { font-size: 18px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); }
 .presence.asleep .emoji { background: color-mix(in srgb, var(--series-1) 18%, transparent); }
 .presence.active .emoji { background: var(--accent-soft); }
+.presence.charging .emoji { background: color-mix(in srgb, var(--series-2, #e0a030) 20%, transparent); }
 .btn.bedtime { background: #2d3a6b; color: #fff; border-color: #2d3a6b; }
 .btn.bedtime:hover { background: #3a4a85; }
 .small.block, .block { display: block; }

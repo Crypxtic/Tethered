@@ -20,6 +20,7 @@ const REMINDERS = [
   ["bedtime_reminder", "Wind-down reminder", "About 30 minutes before your usual bedtime."],
   ["move_reminder", "Move reminder", "When your band's syncs show no new steps for 30 minutes, a nudge to get up and move. Again every hour you stay put."],
   ["water_reminder", "Water reminder", "Every hour you're usually awake."],
+  ["battery_reminder", "Battery reminders", "When your band is down to 20%, a reminder to charge it. When it's back at 100% on the charger, a note that it's ready to wear."],
 ];
 
 function remindersCard(me) {

@@ -4,14 +4,17 @@
   move     "get up and move", after 30+ min with no new steps across syncs,
            then every 60 min while that lasts                                  (setting move_reminder)
   water    "drink some water", every hour they're awake                        (setting water_reminder)
+  battery  "charge your band" once it's down to 20% (once per charge), and
+           "fully charged, ready to wear" when it reaches 100% on the charger  (setting battery_reminder)
 
-All on by default, all only for people with a band, never during their usual sleep hours.
+All on by default, all only for people with a band, never during their usual sleep hours
+(a battery note that comes due then waits until they're up).
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from . import activity, db, movement, presence
+from . import activity, charging, db, movement, presence
 from .auth import iso
 
 LEAD_MIN = 30            # bedtime: remind this long before usual bedtime
@@ -21,7 +24,10 @@ MOVE_REPEAT_MIN = 60     # while still sitting, remind again after this long
 WATER_EVERY_MIN = 60
 WATER_AFTER_WAKE_MIN = 30
 
-KINDS = {"bedtime": "bedtime_reminder", "move": "move_reminder", "water": "water_reminder"}
+FULL_STILL_RELEVANT_H = 2   # "ready to wear" is pointless once it's been back on for a while
+
+KINDS = {"bedtime": "bedtime_reminder", "move": "move_reminder", "water": "water_reminder",
+         "battery": "battery_reminder"}
 
 
 def enabled(user_id: int, kind: str = "bedtime") -> bool:
@@ -96,13 +102,50 @@ def _water(uid: int, now: datetime, bt: dict) -> bool:
     return True
 
 
+def _battery(uid: int, now: datetime, bt: dict, b: dict | None) -> int:
+    if not b or bt["in_sleep_hours"]:
+        return 0
+    sent = 0
+    how = " (estimated)" if b["estimated"] else ""
+    # low: once per discharge, i.e. not again until it has been on the charger
+    if b["low"]:
+        last = _last(uid, "battery_low")
+        charged = charging.last_session(uid)
+        if not last or (charged and _utc(charged["started_at"]) > _utc(last)):
+            _send(uid, "battery_low", f"Your band is at {b['level']}%{how} 🔋",
+                  "Time to charge it, so it keeps tracking your sleep and activity.",
+                  f"Battery reminder: band at {b['level']}%", {"level": b["level"], "how": b["how"]}, now)
+            sent += 1
+    # full: once per charge, while it's still on the charger or only just came off
+    s = charging.last_session(uid)
+    if s and not s["full_notified"] and b["full"]:
+        ended = s["ended_at"] and _utc(s["ended_at"])
+        if (s["start_level"] is None or s["start_level"] < charging.FULL_PCT) and (
+                not ended or now - ended < timedelta(hours=FULL_STILL_RELEVANT_H)):
+            db.ex("UPDATE charge_sessions SET full_notified=? WHERE id=?", iso(now), s["id"])
+            _send(uid, "battery_full", f"Your band is fully charged{how} ⚡",
+                  "It's at 100% and ready to wear. Put it back on so your data keeps coming in.",
+                  "Band fully charged", {"level": b["level"], "how": b["how"]}, now)
+            sent += 1
+    return sent
+
+
+def _utc(v: str | datetime) -> datetime:
+    dt = datetime.fromisoformat(v) if isinstance(v, str) else v
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 def send_due(now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     sent = 0
     for row in db.q("SELECT user_id FROM band_links"):
         uid = row["user_id"]
         bt = presence.bedtime(uid, now)
-        st = movement.check(uid, now)          # always record, so the dashboard can show sitting time
+        movement.record(uid, now)              # always record, so the dashboard can show sitting time
+        b = charging.update(uid, now)          # new steps end a charge; sitting time and status depend on it
+        st = movement.state(uid, now)
+        if enabled(uid, "battery"):
+            sent += _battery(uid, now, bt, b)
         if enabled(uid, "bedtime"):
             sent += _bedtime(uid, now, bt)
         if enabled(uid, "move"):

@@ -5,14 +5,14 @@ person's own data.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from . import auth, db, events, health, movement, presence, reminders, sensorbio
+from . import auth, charging, db, events, health, movement, presence, reminders, sensorbio
 from .auth import current_user, iso, utcnow
 from . import config as cfg
 from .config import sensorbio_configured, sensorbio_org_configured, sensorbio_sdk_configured
@@ -98,6 +98,14 @@ class SettingsIn(BaseModel):
     bedtime_reminder: bool | None = None
     move_reminder: bool | None = None
     water_reminder: bool | None = None
+    battery_reminder: bool | None = None
+
+
+class DeviceStateIn(BaseModel):
+    """What the band itself reports through the phone app (Sensor Bio SDK: batteryLevel, charging)."""
+    battery: int | None = Field(None, ge=0, le=100)
+    charging: bool | None = None
+    at: int | None = Field(None, description="epoch ms when the band reported it; default now")
 
 
 class TimezoneIn(BaseModel):
@@ -133,8 +141,10 @@ def right_now(user=Depends(current_user)):
     """What your group sees as your live status, plus your usual bedtime."""
     if not health.link_for(user["id"]):
         return {"presence": None, "bedtime": None}
+    movement.record(user["id"])
+    battery = charging.update(user["id"])       # before status and sitting time, which depend on it
     return {"presence": presence.current(user["id"]), "bedtime": presence.bedtime(user["id"]),
-            "movement": movement.check(user["id"]), "reminders": reminders.settings(user["id"]),
+            "movement": movement.state(user["id"]), "battery": battery, "reminders": reminders.settings(user["id"]),
             "reminder": reminders.enabled(user["id"])}
 
 
@@ -185,9 +195,23 @@ def _set_link(user_id: int, provider: str) -> None:
              last_synced_at=NULL, status='ok'""", user_id, provider, iso(utcnow()))
     db.ex("DELETE FROM status_cache WHERE user_id=?", user_id)
     db.ex("DELETE FROM api_cache WHERE user_id=?", user_id)
+    charging.forget(user_id)
     # the circles engine reads `users.data_source` for demo data
     db.ex("UPDATE users SET data_source=? WHERE id=?",
           db.jdump({"kind": "real"}) if provider == "demo" else None, user_id)
+
+
+@router.post("/band/device-state")
+def band_device_state(body: DeviceStateIn, user=Depends(current_user)):
+    """For a companion phone app: pass on the band's own battery level and charging flag,
+    which Sensor Bio's REST API doesn't have (only its phone SDK does)."""
+    if not health.link_for(user["id"]):
+        raise HTTPException(409, "No band linked.")
+    if body.battery is None and body.charging is None:
+        raise HTTPException(422, "Send battery, charging or both.")
+    at = datetime.fromtimestamp(body.at / 1000, timezone.utc) if body.at else None
+    charging.report(user["id"], body.battery, body.charging, at)
+    return {"battery": charging.update(user["id"])}
 
 
 @router.get("/band")
@@ -265,6 +289,7 @@ def cancel_org_link(user=Depends(current_user)):
 @router.delete("/band")
 def unlink(user=Depends(current_user)):
     db.ex("DELETE FROM band_links WHERE user_id=?", user["id"])
+    charging.forget(user["id"])
     db.ex("DELETE FROM api_cache WHERE user_id=?", user["id"])
     db.ex("DELETE FROM status_cache WHERE user_id=?", user["id"])
     db.ex("UPDATE users SET data_source=NULL WHERE id=?", user["id"])

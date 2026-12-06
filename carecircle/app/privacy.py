@@ -74,7 +74,7 @@ def render_presence(p: dict, level: str) -> dict | None:
         return out
     # summary: generic emoji so the activity type doesn't leak through the icon
     # and "Working out" rather than "Out for a run"
-    generic = {"active": "⚡", "around": "🟢", "asleep": "💤", "offline": "🔌", "unknown": "❔"}
+    generic = {"active": "⚡", "around": "🟢", "asleep": "💤", "offline": "🔌", "charging": "🔌", "unknown": "❔"}
     label = "Working out" if p["status"] == "active" else p["label"]
     return {"status": p["status"], "label": label, "emoji": generic.get(p["status"], "🟢")}
 

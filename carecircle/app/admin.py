@@ -72,7 +72,7 @@ def link(body: LinkIn, admin=Depends(admin_user)):
              ON CONFLICT(user_id) DO UPDATE SET provider='sensorbio', linked_at=excluded.linked_at,
              external_id=excluded.external_id, auth_mode='org', access_token=NULL, refresh_token=NULL,
              token_expires=NULL, last_synced_at=NULL, status='ok'""", body.user_id, iso(utcnow()), body.external_id)
-    for t in ("api_cache", "status_cache", "org_link_requests"):
+    for t in ("api_cache", "status_cache", "org_link_requests", "battery_snapshots", "charge_sessions"):
         db.ex(f"DELETE FROM {t} WHERE user_id=?", body.user_id)
     db.ex("UPDATE users SET data_source=NULL WHERE id=?", body.user_id)
     try:   # check the key really can read this person, and fill in their profile
@@ -94,6 +94,8 @@ def unlink(user_id: int, admin=Depends(admin_user)):
     db.ex("DELETE FROM band_links WHERE user_id=? AND auth_mode='org'", user_id)
     db.ex("DELETE FROM api_cache WHERE user_id=?", user_id)
     db.ex("DELETE FROM status_cache WHERE user_id=?", user_id)
+    for t in ("battery_snapshots", "charge_sessions"):
+        db.ex(f"DELETE FROM {t} WHERE user_id=?", user_id)
     events.emit("band.unlinked", user_id=user_id)
     return {"ok": True}
 

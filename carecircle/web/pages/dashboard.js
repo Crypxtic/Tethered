@@ -206,8 +206,21 @@ function rightNow(n) {
       ? "From your recent nights."
       : "A default until your band has a few nights of sleep."));
   }
+  const bat = n.battery;
+  if (bat) {
+    const how = { band: "reported by your band", battery: "from the battery level rising between syncs",
+      steps: "from the battery level", sensors: "estimated: the band was still and cold, like on a charger" }[bat.how] || "";
+    out.push(bat.charging
+      ? h("p", "🔌 ", h("strong", `Charging · ${bat.level}%${bat.estimated ? " (est.)" : ""}`),
+        h("span.muted", bat.since ? ` · started ${fmt.ago(bat.since)}` : null))
+      : h("p", bat.low ? "🪫 " : "🔋 ", h("strong", `Battery ${bat.level}%${bat.estimated ? " (est.)" : ""}`),
+        bat.low ? h("span.muted", " · time to charge") : null));
+    out.push(h("p.small.muted", bat.charging
+      ? `Charging ${how}. Time on the charger isn't counted as sitting or as data.`
+      : bat.estimated ? "Estimated from when the band looked like it was charging." : `As of ${fmt.ago(bat.at)}.`));
+  }
   const mv = n.movement;
-  if (mv && p?.status !== "asleep") {
+  if (mv && p?.status !== "asleep" && !bat?.charging) {
     const synced = `last sync ${fmt.ago(mv.last_sync)}`;
     out.push(mv.sitting
       ? h("p", "🪑 ", h("strong", `Sitting for ${fmt.hm(mv.still_min)}`), h("span.muted", ` · no new steps across syncs`))
@@ -216,7 +229,7 @@ function rightNow(n) {
     out.push(h("p.small.muted", `Checked from your band's syncs (${synced}).`));
   }
   const r = n.reminders || {};
-  const on = [["bedtime_reminder", "wind-down"], ["move_reminder", "move"], ["water_reminder", "water"]]
+  const on = [["bedtime_reminder", "wind-down"], ["move_reminder", "move"], ["water_reminder", "water"], ["battery_reminder", "battery"]]
     .filter(([k]) => r[k]).map(([, l]) => l);
   out.push(h("p.small.muted", on.length ? `Reminders on: ${on.join(", ")}. ` : "Reminders are off. ",
     h("a", { href: "#/profile" }, "Change")));
