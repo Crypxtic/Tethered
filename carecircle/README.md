@@ -101,8 +101,35 @@ your usual sleep hours (usual bedtime + usual sleep length + 30 min).
 - **Wind-down:** ~30 min before your usual bedtime, once a day.
 - **Move:** when sitting is detected (above), then every hour you stay put; resets once new steps show up.
 - **Water:** every hour you're usually awake, starting 30 min after you usually wake.
+- **Battery:** "charge your band" at 20% or below (once until it has been charged again), and
+  "fully charged, ready to wear" when it reaches 100% on the charger (once per charge). A note
+  that comes due overnight waits until you're up.
 
 They're sent by a 5-minute background loop (off when `CARECIRCLE_REFRESH_MINUTES=0`).
+
+### Battery and charging (`app/charging.py`)
+Each check reads the band's battery level from `/v1/device-info` (`battery_percentage`, as of the
+last sync). Sensor Bio's REST API has no charging flag, so the app decides whether the band is
+charging from the best evidence it has:
+1. **The band says so.** The phone SDK reports `batteryLevel` and `charging`. A companion app can
+   pass them on with `POST /api/band/device-state {"battery": 64, "charging": true}`. A
+   `charging`/`is_charging` field in device-info would be used too.
+2. **The level between syncs.** Going up means charging; going down means it's off the charger.
+   At 100% the level stops moving, so the charge ends when the level drops or new steps sync.
+3. **The wrist sensors**, when there's no battery level (the recorded demo band). Either of these
+   counts as charging:
+   - the band is perfectly still (magnitude SD < 0.005 g) and cold (≤ 28.5 °C, or 4 °C under
+     the person's usual) for 15+ minutes;
+   - there's a 15+ minute gap in the recording (the band doesn't record while charging) that
+     ends ≥ 2.5 °C colder than before it.
+
+   The battery level is then estimated: 0.6%/h off the charger, 1.2%/min on it.
+
+Time on the charger doesn't count as data:
+- those minutes are "not worn", with no heart rate, HRV or steps;
+- they don't add to sitting time (the count restarts when the charge ends);
+- live status says **Charging band** (groups never see the level);
+- each day records `charging_min`.
 
 ### Groups, nudges, chat, history
 | | |

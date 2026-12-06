@@ -11,12 +11,13 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from . import activity, db, engine, events, presence, privacy, status
-from .auth import current_user, iso, utcnow
+from .auth import current_user, iso, user_from_request, utcnow
 from .config import APP_SCHEME, PUBLIC_URL
+from .realtime import hub
 
 router = APIRouter(prefix="/api")
 
@@ -82,6 +83,7 @@ def _members(gid: int) -> list[dict]:
 
 def _system(gid: int, body: str) -> None:
     db.ex("INSERT INTO group_messages (circle_id, kind, body, created_at) VALUES (?,?,?,?)", gid, "system", body, _now())
+    hub.publish(gid)
 
 
 def _default_sharing(uid: int, gid: int) -> None:
@@ -158,7 +160,8 @@ def group_view(gid: int, user=Depends(current_user)):
     cards = []
     for mem in _members(gid):
         card = {"user_id": mem["id"], "name": mem["name"], "role": mem["role"], "is_self": mem["id"] == user["id"],
-                "has_band": bool(mem["has_band"]), "tracked": mem["id"] in subjects}
+                "has_band": bool(mem["has_band"]), "tracked": mem["id"] in subjects,
+                "tz": str(presence.user_tz(mem["id"]))}
         if card["tracked"]:
             st = status.current(mem["id"])
             live = presence.current(mem["id"]) if card["has_band"] else None
@@ -315,17 +318,46 @@ def _render_message(m: dict, viewer: int) -> dict:
     return out
 
 
-@router.get("/groups/{gid}/messages")
-def messages(gid: int, user=Depends(current_user), after: int = 0, limit: int = Query(100, le=200)):
-    _member(user, gid)
+def _new_messages(gid: int, user_id: int, after: int, limit: int = 100) -> list[dict]:
     rows = db.q("""SELECT g.*, f.name AS from_name, t.name AS to_name FROM group_messages g
                    LEFT JOIN users f ON f.id=g.from_user LEFT JOIN users t ON t.id=g.to_user
                    WHERE g.circle_id=? AND g.id>? ORDER BY g.id DESC LIMIT ?""", gid, after, limit)
     rows.reverse()
     if rows:
         db.ex("""INSERT INTO group_reads VALUES (?,?,?) ON CONFLICT(user_id, circle_id)
-                 DO UPDATE SET last_read_id=MAX(last_read_id, excluded.last_read_id)""", user["id"], gid, rows[-1]["id"])
-    return [_render_message(r, user["id"]) for r in rows]
+                 DO UPDATE SET last_read_id=MAX(last_read_id, excluded.last_read_id)""", user_id, gid, rows[-1]["id"])
+    return [_render_message(r, user_id) for r in rows]
+
+
+@router.get("/groups/{gid}/messages")
+def messages(gid: int, user=Depends(current_user), after: int = 0, limit: int = Query(100, le=200)):
+    _member(user, gid)
+    return _new_messages(gid, user["id"], after, limit)
+
+
+hub.fetch = lambda gid, uid, after: _new_messages(gid, uid, after) if privacy.is_member(uid, gid) else None
+
+
+@router.websocket("/groups/{gid}/ws")
+async def group_socket(ws: WebSocket, gid: int, after: int = 0):
+    """Live chat: the server pushes new messages as they're saved. Sending stays a plain
+    POST /messages (validation, rate limits and notifications live there)."""
+    # same-origin only: a cookie-authenticated socket must not be openable from another site
+    origin = ws.headers.get("origin")
+    if origin and origin.split("://", 1)[-1] != ws.headers.get("host"):
+        return await ws.close(code=4403)
+    user = user_from_request(ws)
+    if not user or not privacy.is_member(user["id"], gid):
+        return await ws.close(code=4401)
+    await ws.accept()
+    await hub.join(gid, ws, user["id"], after)
+    try:
+        while True:
+            await ws.receive_text()      # clients only listen; this detects the disconnect
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.leave(gid, ws)
 
 
 @router.post("/groups/{gid}/messages", status_code=201)
@@ -333,6 +365,7 @@ def send_message(gid: int, body: MessageIn, user=Depends(current_user)):
     _member(user, gid)
     mid = db.ex("INSERT INTO group_messages (circle_id, from_user, kind, body, created_at) VALUES (?,?,?,?,?)",
                 gid, user["id"], "text", body.body.strip(), _now())
+    hub.publish(gid)
     g = _group(gid)
     for mem in db.q("SELECT user_id FROM memberships WHERE circle_id=? AND user_id!=?", gid, user["id"]):
         link = f"/groups/{gid}"

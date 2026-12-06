@@ -192,6 +192,13 @@ def current(user_id: int, now: datetime | None = None) -> dict | None:
     if not link:
         return None
     now = now or datetime.now(timezone.utc)
+    from .charging import state as battery
+    b = battery(user_id)
+    if b and b["charging"]:
+        # on the charger: nothing the band says now is about the person. (The level stays
+        # out of `detail`, which groups can see: they get no numbers.)
+        return {"status": "charging", "label": "Charging band", "detail": None, "emoji": "🔌",
+                "checked_at": now.isoformat(timespec="seconds")}
     try:
         p = _demo(user_id, now) if link["provider"] == "demo" else _live(user_id, now)
     except Exception:

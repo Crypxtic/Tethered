@@ -1,7 +1,7 @@
 import { api } from "../lib/api.js";
 import { bandPanel } from "../lib/band-panel.js";
 import { profileForm } from "../lib/profile-form.js";
-import { h, mount, pendingInvite, toast } from "../lib/ui.js";
+import { append, h, mount, pendingInvite, toast } from "../lib/ui.js";
 
 const STEPS = [
   { id: "band", label: "1. Link your band" },
@@ -21,7 +21,7 @@ export async function setupPage(el, { params, query, session, go }) {
 
   if (step === "band") {
     if (query.get("linked")) toast("Sensor Bio band linked");
-    wrap.append(
+    append(wrap,
       h("div.page-head", h("div",
         h("h1", `Hi ${me.name.split(" ")[0]}, let's link your band`),
         h("p.muted", "Your dashboard fills in from your Sensor Bio band."))),
@@ -35,22 +35,21 @@ export async function setupPage(el, { params, query, session, go }) {
   }
 
   if (step === "profile") {
-    wrap.append(
+    append(wrap, 
       h("div.page-head", h("div",
         h("h1", "A little about you"),
-        h("p.muted", "This helps us read your numbers in context. All optional, private to you, and editable later."))),
+        h("p.muted", "This helps us read your numbers in context. Date of birth, sex, height and weight are required; the rest is optional. Private to you, and editable later."))),
       await profileForm({
         submitLabel: "Save and continue",
         onSaved: () => go("/setup/done"),
       }),
       h("div.row", { style: { marginTop: "8px" } },
         h("button.btn.ghost", { onclick: () => go("/setup/band") }, "← Back"),
-        h("span.spacer"),
-        h("button.btn.ghost", { onclick: () => go("/setup/done") }, "Skip for now")));
+        h("span.spacer")));
   }
 
   if (step === "done") {
-    wrap.append(h("div.card.empty",
+    append(wrap, h("div.card.empty",
       h("h1", "You're all set"),
       h("p", !me.band
         ? "You can join or start a group now, and link a band later from Health & band."

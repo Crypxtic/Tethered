@@ -241,6 +241,25 @@ CREATE TABLE IF NOT EXISTS step_snapshots (     -- today's step total as of each
     steps     INTEGER NOT NULL,
     PRIMARY KEY (user_id, synced_at)
 );
+CREATE TABLE IF NOT EXISTS battery_snapshots (  -- band battery level as of each reading (charging.py)
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at        TEXT NOT NULL,                     -- when the band reported it (UTC)
+    level     INTEGER NOT NULL,                  -- percent
+    charging  INTEGER,                           -- 1/0 when the band says; NULL when we have to work it out
+    source    TEXT NOT NULL,                     -- band | app | battery | sensors (estimated from wrist sensors)
+    PRIMARY KEY (user_id, at)
+);
+CREATE TABLE IF NOT EXISTS charge_sessions (    -- each time the band was on its charger
+    id            INTEGER PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    started_at    TEXT NOT NULL,
+    ended_at      TEXT,                          -- NULL while charging
+    start_level   INTEGER,
+    end_level     INTEGER,
+    source        TEXT NOT NULL,                 -- how we knew: band | battery | sensors
+    full_notified TEXT                           -- when we said "fully charged"
+);
+CREATE INDEX IF NOT EXISTS charge_sessions_user ON charge_sessions(user_id, id);
 CREATE TABLE IF NOT EXISTS org_link_requests ( -- "please link my band through the organization"
     user_id      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     requested_at TEXT NOT NULL,

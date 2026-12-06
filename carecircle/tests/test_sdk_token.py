@@ -1,4 +1,4 @@
-"""SDK token minting for the Android app: the SDK key stays server-side, the user id is server-chosen."""
+"""SDK token minting for the mobile apps: the SDK key stays server-side, the user id is server-chosen."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -26,8 +26,8 @@ def test_sdk_token_needs_key(client, monkeypatch):
 
 def test_sdk_token_minted_server_side(client, monkeypatch):
     monkeypatch.setattr(cfg, "SENSORBIO_SDK_KEY", "sbsk_test")
-    monkeypatch.setattr(sensorbio, "mint_sdk_token", lambda: {
-        "organization_id": "org_1", "sdk_token": "sbst_abc", "expires_at": None, "expires_in_seconds": 300})
+    monkeypatch.setattr(sensorbio, "sdk_token", lambda: {
+        "organization_id": "org_1", "sdk_token": "sbst_abc", "expires_in_seconds": 300})
     me = client.get("/api/me").json()
     assert me["sdk_available"] is True
     r = client.post("/api/band/sdk-token")

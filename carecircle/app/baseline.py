@@ -40,6 +40,78 @@ def age_on(birth: str | None, today: date) -> int | None:
     return today.year - b.year - ((today.month, today.day) < (b.month, b.day))
 
 
+# Medicines that nudge resting heart rate up (stimulants, bronchodilators, thyroid replacement).
+HR_RAISING = ("adderall", "amphetamine", "methylphenidate", "ritalin", "concerta", "vyvanse", "lisdexamfetamine",
+              "albuterol", "salbutamol", "levothyroxine", "synthroid", "pseudoephedrine")
+
+
+def bmi_of(profile: dict | None) -> float | None:
+    p = profile or {}
+    h, w = p.get("height_cm"), p.get("weight_kg")
+    return round(w / (h / 100) ** 2, 1) if h and w else None
+
+
+def sleep_need_min(age: int | None) -> tuple[float, str]:
+    """Midpoint of the recommended nightly sleep range (AASM / CDC / National Sleep Foundation)."""
+    if age is None:
+        return 480.0, "recommended 7-9 h for adults"
+    if age < 6:
+        return 660.0, "recommended 10-13 h for your age"
+    if age < 13:
+        return 600.0, "recommended 9-12 h for your age"
+    if age < 18:
+        return 540.0, "recommended 8-10 h for your age"
+    if age < 65:
+        return 480.0, "recommended 7-9 h for your age"
+    return 450.0, "recommended 7-8 h for your age"
+
+
+def resting_hr_expect(profile: dict | None, today: date) -> tuple[float, str]:
+    """Expected resting heart rate from age, sex, body size (BMI) and medication."""
+    p = profile or {}
+    age = age_on(p.get("birth_date"), today)
+    sex = p.get("sex")
+    notes = []
+    if age is not None and age < 6:
+        v = 100.0
+    elif age is not None and age < 13:
+        v = 82.0
+    elif age is not None and age < 18:
+        v = 72.0
+    else:
+        v = {"female": 68.0, "male": 64.0}.get(sex or "", 66.0)
+        if age is not None and age >= 65:
+            v += 1  # resting HR stays flat or creeps up slightly with age
+    if age is not None:
+        notes.append("age")
+    if sex in ("female", "male"):
+        notes.append("sex")
+    bmi = bmi_of(p)
+    if bmi:
+        if bmi >= 30:
+            v += 5
+        elif bmi >= 25:
+            v += 2
+        elif bmi < 18.5:
+            v -= 2
+        notes.append(f"BMI {bmi:g}")
+    meds = " ".join(p.get("medications") or []).lower()
+    if any(b in meds for b in BETA_BLOCKERS):
+        v -= 8
+        notes.append("heart-rate-lowering medication")
+    elif any(m in meds for m in HR_RAISING):
+        v += 4
+        notes.append("medication that can raise heart rate")
+    why = "typical for adults" if not notes else "typical for your " + ", ".join(notes[:-1]) + (" and " if len(notes) > 1 else "") + notes[-1]
+    return round(v, 1), why
+
+
+def max_hr(profile: dict | None, today: date) -> int | None:
+    """Tanaka estimate (208 - 0.7 x age): a ceiling for what's normal in exercise, not a target."""
+    age = age_on((profile or {}).get("birth_date"), today)
+    return round(208 - 0.7 * age) if age is not None else None
+
+
 def profile_expectations(profile: dict | None, today: date) -> dict[str, dict]:
     """What we'd expect before knowing the person's own data."""
     p = profile or {}
@@ -49,8 +121,8 @@ def profile_expectations(profile: dict | None, today: date) -> dict[str, dict]:
     if p.get("goal_sleep_min"):
         out["sleep_min"] = {"value": float(p["goal_sleep_min"]), "why": "your sleep goal"}
     else:
-        rec = 540 if age is not None and age < 18 else 450 if age is not None and age >= 65 else 480
-        out["sleep_min"] = {"value": float(rec), "why": "recommended for your age" if age is not None else "recommended for adults"}
+        need, why = sleep_need_min(age)
+        out["sleep_min"] = {"value": need, "why": why}
 
     if p.get("goal_steps"):
         out["steps"] = {"value": float(p["goal_steps"]), "why": "your step goal"}
@@ -58,12 +130,7 @@ def profile_expectations(profile: dict | None, today: date) -> dict[str, dict]:
         out["steps"] = {"value": 6000.0 if age is not None and age >= 65 else 8000.0,
                         "why": "typical for your age" if age is not None else "typical for adults"}
 
-    rhr = {"female": 66.0, "male": 62.0}.get(p.get("sex") or "", 64.0)
-    why = "typical for your age and sex" if age is not None and p.get("sex") in ("female", "male") else "typical for adults"
-    meds = " ".join(p.get("medications") or []).lower()
-    if any(b in meds for b in BETA_BLOCKERS):
-        rhr -= 8
-        why += ", adjusted for your medication"
+    rhr, why = resting_hr_expect(p, today)
     out["resting_hr"] = {"value": rhr, "why": why}
     return out
 

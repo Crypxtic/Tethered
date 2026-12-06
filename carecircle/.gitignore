@@ -1,6 +1,9 @@
 data/*.db
 __pycache__/
 .pytest_cache/
+.env
+.venv/
+test-accounts.local.md
 
 # other people's exports: never committed
 data/private/

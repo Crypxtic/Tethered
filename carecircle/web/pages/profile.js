@@ -8,17 +8,19 @@ export async function profilePage(el, ctx) {
   if (ctx.query.get("linked")) toast("Sensor Bio band linked");
   const rerender = () => profilePage(el, { ...ctx, query: new URLSearchParams() });
   mount(el,
+    me.profile_missing?.length ? h("div.banner", `Please fill in your ${me.profile_missing.join(", ")} to keep using Tethered. It's what makes your sleep and heart-rate targets fit you.`) : null,
     h("div.page-head", h("div", h("h1", "Health & band"), h("p.muted", `Signed in as ${me.email}`))),
     h("div.stack",
       h("section.card.stack", h("div.card-head", h("h2", "Your band")), bandPanel({ me, query: ctx.query, onChange: rerender })),
       me.band ? remindersCard(me) : null,
-      await profileForm({ submitLabel: "Save changes", onSaved: () => toast("Saved") })));
+      await profileForm({ submitLabel: "Save changes", onSaved: async () => { toast("Saved"); await ctx.session.refresh(); if (!ctx.session.me.profile_missing?.length && ctx.query.get("needed")) ctx.go("/dashboard"); } })));
 }
 
 const REMINDERS = [
   ["bedtime_reminder", "Wind-down reminder", "About 30 minutes before your usual bedtime."],
   ["move_reminder", "Move reminder", "When your band's syncs show no new steps for 30 minutes, a nudge to get up and move. Again every hour you stay put."],
   ["water_reminder", "Water reminder", "Every hour you're usually awake."],
+  ["battery_reminder", "Battery reminders", "When your band is down to 20%, a reminder to charge it. When it's back at 100% on the charger, a note that it's ready to wear."],
 ];
 
 function remindersCard(me) {

@@ -99,6 +99,8 @@ def link_with_code(user_id: int, code: str) -> dict:
              external_id=NULL, last_synced_at=NULL""", user_id, iso(utcnow()))
     _save_tokens(user_id, tok)
     db.ex("DELETE FROM api_cache WHERE user_id=?", user_id)
+    for t in ("battery_snapshots", "charge_sessions"):   # a new band: the old battery history doesn't apply
+        db.ex(f"DELETE FROM {t} WHERE user_id=?", user_id)
     me = get(user_id, "/v1/user", cache=False) or {}
     ext = (me.get("data") or {}).get("id")
     db.ex("UPDATE band_links SET external_id=? WHERE user_id=?", ext, user_id)
@@ -193,16 +195,22 @@ def sdk_user_id(user_id: int) -> str:
     return f"tethered-{user_id}"
 
 
-def mint_sdk_token() -> dict:
-    """Trade the SDK key for a single-use SDK token (valid ~5 min) for the Android app."""
+def sdk_token() -> dict:
+    """Swap our SDK Key for a single-use `sdk_token` (+ organization id) for the Sensor Bio mobile SDK.
+
+    The caller must already have authenticated *its own* user: Sensor Bio can't check that, and the
+    token is enough to create or sign in an account in our organization. Never cache or reuse the
+    result, and never return the SDK Key itself.
+    """
     if not cfg.SENSORBIO_SDK_KEY:
         raise SensorBioError("SENSORBIO_SDK_KEY isn't set on this server")
     with httpx.Client(http2=True, timeout=TIMEOUT) as c:
-        r = c.post(f"{SENSORBIO_API}/sdk/v1/token", headers={"Authorization": f"SDKKey {cfg.SENSORBIO_SDK_KEY}"})
+        r = c.post(SENSORBIO_API + "/sdk/v1/token", json={},
+                   headers={"Authorization": f"SDKKey {cfg.SENSORBIO_SDK_KEY}"})
     if r.status_code in (401, 403):
-        raise SensorBioError("Sensor Bio rejected the SDK key", r.status_code)
+        raise SensorBioError("Sensor Bio rejected the SDK key (unknown, revoked or expired)", r.status_code)
     if r.status_code >= 400:
         raise SensorBioError(f"Sensor Bio SDK token error {r.status_code}", r.status_code)
     body = r.json()
-    return {"organization_id": body["organization_id"], "sdk_token": body["sdk_token"],
-            "expires_at": body.get("expires_at"), "expires_in_seconds": body.get("expires_in_seconds")}
+    return {"sdk_token": body["sdk_token"], "organization_id": body["organization_id"],
+            "expires_in_seconds": body.get("expires_in_seconds")}

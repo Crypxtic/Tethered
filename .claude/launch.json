@@ -3,7 +3,7 @@
   "configurations": [
     {
       "name": "tethered",
-      "runtimeExecutable": "python",
+      "runtimeExecutable": "carecircle/.venv/bin/python",
       "runtimeArgs": [
         "-m",
         "uvicorn",

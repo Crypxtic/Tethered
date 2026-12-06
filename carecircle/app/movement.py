@@ -4,6 +4,8 @@ Every few minutes we note today's step total as of the band's latest sync
 (`step_snapshots`). If a sync at least 30 minutes after the total last changed
 still shows the same number, the person has probably been sitting since then.
 "No new data" is not "no steps": we only judge from syncs that actually happened.
+Time on the charger never counts as sitting: while charging there's no judgement,
+and afterwards the count starts again when the charge ended (charging.py).
 
 Live bands: /v1/steps since local midnight + /v1/device-info for the sync time.
 Demo bands: the recording, replayed at the same clock time (like presence.py).
@@ -14,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from . import db, presence, sensorbio
+from . import charging, db, presence, sensorbio
 from .config import TZ
 from .data import RealSource
 
@@ -94,10 +96,14 @@ def state(user_id: int, now: datetime | None = None) -> dict | None:
             break
         since = s["synced_at"]
     last_sync = datetime.fromisoformat(latest["synced_at"])
-    still_min = int((last_sync - datetime.fromisoformat(since)).total_seconds() // 60)
+    on_charger = charging.is_charging(user_id)
+    last = charging.last_session(user_id)
+    if last and last["ended_at"] and datetime.fromisoformat(last["ended_at"]) > datetime.fromisoformat(since):
+        since = min(last["ended_at"], latest["synced_at"])   # sitting can only start once it's back on
+    still_min = 0 if on_charger else max(0, int((last_sync - datetime.fromisoformat(since)).total_seconds() // 60))
     return {
         "steps_today": latest["steps"], "last_sync": latest["synced_at"], "still_since": since,
-        "still_min": still_min, "sitting": still_min >= SITTING_AFTER_MIN,
+        "still_min": still_min, "sitting": still_min >= SITTING_AFTER_MIN, "charging": on_charger,
         "sync_age_min": int((now - last_sync).total_seconds() // 60),
     }
 

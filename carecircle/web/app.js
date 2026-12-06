@@ -17,7 +17,7 @@ export const session = {
 // "Bedtime" should mean the person's own evening, so tell the server where they are.
 function syncTimezone(me) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (me && tz && me.settings?.tz !== tz) {
+  if (me && tz && !me.settings?.tz_manual && me.settings?.tz !== tz) {
     me.settings = { ...me.settings, tz };
     api.post("/api/me/timezone", { tz }).catch(() => {});
   }
@@ -75,6 +75,9 @@ async function render() {
   if (!me && !isPublic) return go("/signin");
   if (me && isPublic) return go(me.onboarded ? "/dashboard" : "/setup/band");
   if (me && !me.onboarded && !path.startsWith("/setup")) return go("/setup/band");
+  if (me && me.onboarded && me.profile_missing?.length && path !== "/profile" && !joinMatch) {
+    return go("/profile?needed=1");
+  }
   if (path === "/") return go(me ? "/dashboard" : "/signin");
 
   const found = match(path);

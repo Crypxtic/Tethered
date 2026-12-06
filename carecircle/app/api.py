@@ -5,7 +5,7 @@ person's own data.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from . import auth, db, events, health, movement, presence, reminders, sensorbio
+from . import auth, charging, db, events, health, movement, presence, reminders, sensorbio
 from .auth import current_user, iso, utcnow
 from . import config as cfg
 from .config import sensorbio_configured, sensorbio_org_configured, sensorbio_sdk_configured
@@ -65,6 +65,14 @@ class ProfileIn(BaseModel):
 
 
 # ------------------------------------------------------------------ account
+REQUIRED_PROFILE = {"birth_date": "date of birth", "sex": "sex", "height_cm": "height", "weight_kg": "weight"}
+
+
+def missing_profile_fields(user_id: int) -> list[str]:
+    p = db.q1("SELECT * FROM health_profiles WHERE user_id=?", user_id) or {}
+    return [label for k, label in REQUIRED_PROFILE.items() if not p.get(k)]
+
+
 def _me(user: dict) -> dict:
     acct = db.q1("SELECT email, created_at, onboarded_at FROM accounts WHERE user_id=?", user["id"]) or {}
     return {
@@ -72,12 +80,14 @@ def _me(user: dict) -> dict:
         "onboarded": bool(acct.get("onboarded_at")),
         "band": health.link_for(user["id"]),
         "has_profile": bool(db.q1("SELECT 1 FROM health_profiles WHERE user_id=?", user["id"])),
+        "profile_missing": missing_profile_fields(user["id"]),
         "sensorbio_available": sensorbio_configured(),
         "org_available": sensorbio_org_configured(),
         "sdk_available": sensorbio_sdk_configured(),
         "org_request": bool(db.q1("SELECT 1 FROM org_link_requests WHERE user_id=?", user["id"])),
         "is_admin": is_admin(user),
-        "settings": {**reminders.settings(user["id"]), "tz": str(presence.user_tz(user["id"]))},
+        "settings": {**reminders.settings(user["id"]), "tz": str(presence.user_tz(user["id"])),
+                     "tz_manual": db.setting(user["id"], "tz_manual") == "1"},
     }
 
 
@@ -99,10 +109,19 @@ class SettingsIn(BaseModel):
     bedtime_reminder: bool | None = None
     move_reminder: bool | None = None
     water_reminder: bool | None = None
+    battery_reminder: bool | None = None
+
+
+class DeviceStateIn(BaseModel):
+    """What the band itself reports through the phone app (Sensor Bio SDK: batteryLevel, charging)."""
+    battery: int | None = Field(None, ge=0, le=100)
+    charging: bool | None = None
+    at: int | None = Field(None, description="epoch ms when the band reported it; default now")
 
 
 class TimezoneIn(BaseModel):
     tz: str = Field(..., max_length=64)
+    manual: bool = False  # True when the person chose it; browser auto-detect then stops overriding it
 
 
 @router.put("/me/settings")
@@ -120,8 +139,12 @@ def set_timezone(body: TimezoneIn, user=Depends(current_user)):
         ZoneInfo(body.tz)
     except Exception:
         raise HTTPException(400, "Unknown time zone.")
+    if not body.manual and db.setting(user["id"], "tz_manual") == "1":
+        return {"tz": db.setting(user["id"], "tz", body.tz), "manual": True}  # keep their own choice
     db.set_setting(user["id"], "tz", body.tz)
-    return {"tz": body.tz}
+    if body.manual:
+        db.set_setting(user["id"], "tz_manual", "1")
+    return {"tz": body.tz, "manual": body.manual}
 
 
 @router.get("/me/now")
@@ -129,8 +152,10 @@ def right_now(user=Depends(current_user)):
     """What your group sees as your live status, plus your usual bedtime."""
     if not health.link_for(user["id"]):
         return {"presence": None, "bedtime": None}
+    movement.record(user["id"])
+    battery = charging.update(user["id"])       # before status and sitting time, which depend on it
     return {"presence": presence.current(user["id"]), "bedtime": presence.bedtime(user["id"]),
-            "movement": movement.check(user["id"]), "reminders": reminders.settings(user["id"]),
+            "movement": movement.state(user["id"]), "battery": battery, "reminders": reminders.settings(user["id"]),
             "reminder": reminders.enabled(user["id"])}
 
 
@@ -164,7 +189,10 @@ def me(user=Depends(current_user)):
 
 @router.post("/onboarding/complete")
 def onboarding_complete(user=Depends(current_user)):
-    # a band is optional: family and friends can join groups to support someone
+    # a band is optional (family and friends can join groups to support someone), health information is not
+    missing = missing_profile_fields(user["id"])
+    if missing:
+        raise HTTPException(400, "Please fill in your " + ", ".join(missing) + ".")
     db.ex("UPDATE accounts SET onboarded_at=COALESCE(onboarded_at, ?) WHERE user_id=?", iso(utcnow()), user["id"])
     events.emit("user.onboarded", user_id=user["id"])
     return _me(user)
@@ -178,9 +206,23 @@ def _set_link(user_id: int, provider: str) -> None:
              last_synced_at=NULL, status='ok'""", user_id, provider, iso(utcnow()))
     db.ex("DELETE FROM status_cache WHERE user_id=?", user_id)
     db.ex("DELETE FROM api_cache WHERE user_id=?", user_id)
+    charging.forget(user_id)
     # the circles engine reads `users.data_source` for demo data
     db.ex("UPDATE users SET data_source=? WHERE id=?",
           db.jdump({"kind": "real"}) if provider == "demo" else None, user_id)
+
+
+@router.post("/band/device-state")
+def band_device_state(body: DeviceStateIn, user=Depends(current_user)):
+    """For a companion phone app: pass on the band's own battery level and charging flag,
+    which Sensor Bio's REST API doesn't have (only its phone SDK does)."""
+    if not health.link_for(user["id"]):
+        raise HTTPException(409, "No band linked.")
+    if body.battery is None and body.charging is None:
+        raise HTTPException(422, "Send battery, charging or both.")
+    at = datetime.fromtimestamp(body.at / 1000, timezone.utc) if body.at else None
+    charging.report(user["id"], body.battery, body.charging, at)
+    return {"battery": charging.update(user["id"])}
 
 
 @router.get("/band")
@@ -232,15 +274,17 @@ def sensorbio_callback(request: Request, code: str | None = None, state: str | N
 
 
 @router.post("/band/sdk-token")
-def sdk_token(user=Depends(current_user)):
-    """Single-use credentials for the Android app's Sensor Bio SDK (`registerUser`).
-    Mint a fresh one for every registration; the SDK key stays on this server."""
+def band_sdk_token(response: Response, user=Depends(current_user)):
+    """For our mobile apps: a fresh single-use Sensor Bio SDK token for the signed-in person, plus the
+    Sensor Bio user id the app registers as (chosen here, so a phone can't claim someone else's account).
+    Returns only the token and organization id, never the SDK Key. One token per sign-in, no caching."""
     if not sensorbio_sdk_configured():
-        raise HTTPException(503, "The Sensor Bio SDK isn't set up on this server (missing SENSORBIO_SDK_KEY).")
+        raise HTTPException(503, "The Sensor Bio SDK isn't set up on this server (missing SDK key).")
+    response.headers["Cache-Control"] = "no-store"
     try:
-        minted = sensorbio.mint_sdk_token()
-    except sensorbio.SensorBioError:
-        raise HTTPException(502, "Couldn't get a Sensor Bio SDK token right now. Try again in a minute.")
+        minted = sensorbio.sdk_token()
+    except sensorbio.SensorBioError as e:
+        raise HTTPException(502 if e.status else 503, "Couldn't get a Sensor Bio sign-in token right now.")
     return {**minted, "user_id": sensorbio.sdk_user_id(user["id"])}
 
 
@@ -282,6 +326,7 @@ def cancel_org_link(user=Depends(current_user)):
 @router.delete("/band")
 def unlink(user=Depends(current_user)):
     db.ex("DELETE FROM band_links WHERE user_id=?", user["id"])
+    charging.forget(user["id"])
     db.ex("DELETE FROM api_cache WHERE user_id=?", user["id"])
     db.ex("DELETE FROM status_cache WHERE user_id=?", user["id"])
     db.ex("UPDATE users SET data_source=NULL WHERE id=?", user["id"])
