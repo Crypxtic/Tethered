@@ -180,3 +180,25 @@ def org_users(q: str | None = None, page: int = 1, per_page: int = 25) -> dict:
     if r.status_code >= 400:
         raise SensorBioError(f"Sensor Bio API error {r.status_code}", r.status_code)
     return r.json() if r.content else {"users": [], "pagination": {}}
+
+
+# ------------------------------------------------------------------ mobile SDK
+def sdk_user_id(user_id: int) -> str:
+    """The id the iOS app registers with the Sensor Bio SDK. Chosen by the server, so a
+    phone can't claim someone else's Sensor Bio account."""
+    return f"tethered-{user_id}"
+
+
+def mint_sdk_token() -> dict:
+    """Trade the SDK key for a single-use SDK token (valid ~5 min) for the iOS app."""
+    if not cfg.SENSORBIO_SDK_KEY:
+        raise SensorBioError("SENSORBIO_SDK_KEY isn't set on this server")
+    with httpx.Client(http2=True, timeout=TIMEOUT) as c:
+        r = c.post(f"{SENSORBIO_API}/sdk/v1/token", headers={"Authorization": f"SDKKey {cfg.SENSORBIO_SDK_KEY}"})
+    if r.status_code in (401, 403):
+        raise SensorBioError("Sensor Bio rejected the SDK key", r.status_code)
+    if r.status_code >= 400:
+        raise SensorBioError(f"Sensor Bio SDK token error {r.status_code}", r.status_code)
+    body = r.json()
+    return {"organization_id": body["organization_id"], "sdk_token": body["sdk_token"],
+            "expires_at": body.get("expires_at"), "expires_in_seconds": body.get("expires_in_seconds")}

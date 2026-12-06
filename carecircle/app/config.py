@@ -33,6 +33,9 @@ SENSORBIO_CLIENT_SECRET = os.environ.get("SENSORBIO_CLIENT_SECRET", "")
 SENSORBIO_API_KEY = os.environ.get("SENSORBIO_API_KEY", "")
 # Comma-separated emails of website accounts that may link org members.
 ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("CARECIRCLE_ADMIN_EMAILS", "").split(",") if e.strip()}
+# SDK key (sbsk_...) for the iOS app. The server trades it for single-use SDK tokens
+# (POST /sdk/v1/token); the key itself never reaches a phone.
+SENSORBIO_SDK_KEY = os.environ.get("SENSORBIO_SDK_KEY", "")
 SENSORBIO_API = os.environ.get("SENSORBIO_API", "https://api.sensorbio.com")
 SENSORBIO_AUTH = os.environ.get("SENSORBIO_AUTH", "https://auth.sensorbio.com")
 SENSORBIO_CACHE_MINUTES = 10
@@ -50,3 +53,7 @@ def sensorbio_org_configured() -> bool:
 
 def sensorbio_configured() -> bool:
     return bool(SENSORBIO_CLIENT_ID and SENSORBIO_CLIENT_SECRET)
+
+
+def sensorbio_sdk_configured() -> bool:
+    return bool(SENSORBIO_SDK_KEY)

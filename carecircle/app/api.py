@@ -15,7 +15,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from . import auth, db, events, health, movement, presence, reminders, sensorbio
 from .auth import current_user, iso, utcnow
 from . import config as cfg
-from .config import sensorbio_configured, sensorbio_org_configured
+from .config import sensorbio_configured, sensorbio_org_configured, sensorbio_sdk_configured
 
 router = APIRouter(prefix="/api")
 
@@ -72,6 +72,7 @@ def _me(user: dict) -> dict:
         "has_profile": bool(db.q1("SELECT 1 FROM health_profiles WHERE user_id=?", user["id"])),
         "sensorbio_available": sensorbio_configured(),
         "org_available": sensorbio_org_configured(),
+        "sdk_available": sensorbio_sdk_configured(),
         "org_request": bool(db.q1("SELECT 1 FROM org_link_requests WHERE user_id=?", user["id"])),
         "is_admin": is_admin(user),
         "settings": {**reminders.settings(user["id"]), "tz": str(presence.user_tz(user["id"]))},
@@ -209,6 +210,19 @@ def sensorbio_callback(request: Request, code: str | None = None, state: str | N
     _prefill_profile(user["id"], sb_user)
     events.emit("band.linked", user_id=user["id"], provider="sensorbio")
     return RedirectResponse(back + "?linked=1")
+
+
+@router.post("/band/sdk-token")
+def sdk_token(user=Depends(current_user)):
+    """Single-use credentials for the iOS app's Sensor Bio SDK (`registerUser`).
+    Mint a fresh one for every registration; the SDK key stays on this server."""
+    if not sensorbio_sdk_configured():
+        raise HTTPException(503, "The Sensor Bio SDK isn't set up on this server (missing SENSORBIO_SDK_KEY).")
+    try:
+        minted = sensorbio.mint_sdk_token()
+    except sensorbio.SensorBioError:
+        raise HTTPException(502, "Couldn't get a Sensor Bio SDK token right now. Try again in a minute.")
+    return {**minted, "user_id": sensorbio.sdk_user_id(user["id"])}
 
 
 @router.post("/band/org-request", status_code=201)

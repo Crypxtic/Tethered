@@ -1,0 +1,69 @@
+# Generate the Xcode project on a Mac:  brew install xcodegen && cd ios && xcodegen
+name: Tethered
+options:
+  bundleIdPrefix: com.tethered
+  deploymentTarget:
+    iOS: "18.0"            # Sensor Bio SDK 4.3.1 minimum
+  createIntermediateGroups: true
+  xcodeVersion: "16.3"     # Swift 6.1 toolchain, required by the SDK
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"   # Swift 5 language mode; the SDK's facade isn't annotated for strict concurrency
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""   # set your team to run on a device
+
+packages:
+  SensorBioSDK:
+    url: https://github.com/GetSensr-io/mobile_sensorbio_sdk_ios_binary.git
+    exactVersion: "4.3.1"
+
+targets:
+  Tethered:
+    type: application
+    platform: iOS
+    sources:
+      - path: Tethered
+    dependencies:
+      - package: SensorBioSDK
+        product: SensorBioSDK
+    info:
+      path: Tethered/Info.plist
+      properties:
+        CFBundleDisplayName: Tethered
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSBluetoothAlwaysUsageDescription: Tethered connects to your Sensor Bio band over Bluetooth to pair it and sync your sleep, heart and activity data.
+        NSBluetoothPeripheralUsageDescription: Tethered connects to your Sensor Bio band over Bluetooth.
+        NSLocalNetworkUsageDescription: Tethered talks to your Tethered server on your local network while you're developing.
+        UIBackgroundModes: [bluetooth-central]   # keeps the band connected and finishes syncs in the background
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true          # plain http to localhost / LAN dev servers only
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tethered.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  TetheredTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TetheredTests
+    dependencies:
+      - target: Tethered
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.tethered.app.tests
+
+schemes:
+  Tethered:
+    build:
+      targets:
+        Tethered: all
+        TetheredTests: [test]
+    test:
+      targets: [TetheredTests]

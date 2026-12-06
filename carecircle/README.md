@@ -53,6 +53,16 @@ For bands that belong to your Sensor Bio organization, people don't have to sign
 The admin step is deliberate: sign-up doesn't verify emails, so matching by email alone would let anyone
 read someone else's band. Data is then read with `Authorization: APIKey …` plus `user_id=<their Sensor Bio id>`.
 
+### iOS app and the Sensor Bio SDK
+The iOS app (`../ios`) pairs bands over Bluetooth with the Sensor Bio iOS SDK. The SDK needs a
+single-use token minted with your SDK key, which must stay server-side:
+```powershell
+$env:SENSORBIO_SDK_KEY="sbsk_..."; uvicorn app.main:app --host 0.0.0.0
+```
+`POST /api/band/sdk-token` (signed in) returns `{organization_id, sdk_token, user_id}`; the server chooses
+`user_id` (`tethered-<account id>`) so a phone can't register as someone else. `/api/me` reports
+`sdk_available`. See `ios/README.md`.
+
 ### Live status and bedtime
 - **Right now** (dashboard and group cards): *Working out* (e.g. "Out for a run"), *Likely asleep*, *Around*
   (e.g. "Finished a run 40 min ago") or *Band not syncing*. Sensor Bio turned off its live stream
