@@ -185,7 +185,6 @@ async function fillPanel() {
 }
 
 window.addEventListener("hashchange", render);
-window.addEventListener("themechange", render); // design picker (themes.js)
 (async () => {
   await session.refresh();
   render();
