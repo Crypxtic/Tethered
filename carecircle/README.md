@@ -142,6 +142,80 @@ Notes come from: last night under 70% of usual sleep or 2 of 3 nights under 85%;
 HRV 25%+ below usual and/or resting HR 4+ bpm above (not judged on a population default); 2 of the last 3 finished
 days under 60% of usual steps. These are wellness patterns, not diagnoses.
 
+### Shoulder mobility check (`/#/mobility`)
+A guided check of how far the shoulder rotates, from accelerometer readings. One exercise, **lying
+shoulder rotation**: lie on your back, upper arm out to the side at shoulder height on the floor, elbow bent
+90° so the forearm points straight up.
+| | |
+|---|---|
+| `app/mobility_algo.py` | the maths: stillness detection, angles, positions, spherical coordinates, normal ranges, a simulator |
+| `app/mobility.py` | `/api/mobility/...`: sessions, zeroing, readings upload, results, history |
+| `app/band_haptics.py` | buzzes: queued for the phone app to pass to the band |
+| `web/pages/mobility.js` | the guided flow: zero → ready → two rotations → results |
+
+Cues are **buzzes, not countdowns** (lying down, you can't watch a screen): a short buzz once the zero is
+saved, one after holding still for 3 s at the far end of each rotation ("come back"), and a long one when
+the routine is done.
+
+1. **Zero.** The person lies in the start pose and keeps still. Once the readings have been steady for 3 s,
+   they (raw mean x, y, z and the "down" direction) are stored as the session's reference. The band has no
+   zero command, so zeroing is done in software: every later reading is measured against the stored one.
+2. **Workout.** Rotate the forearm toward the legs (internal rotation), then toward the head (external).
+   Each: get into position (3 s) → move slowly, then hold still → buzz after 3 s still (or after 20 s if
+   it never settles) → return (3 s). "Still" is the same test the server uses plus the live angle not
+   drifting, since a slow movement also looks steady. The page records every reading plus when each
+   rotation started and ended, exactly as before.
+3. **Server.** For each move: low-pass the readings, find held-still stretches, turn each into a unit "down"
+   vector, take the angle to the reference (arccos of the dot product), and keep the furthest position held
+   ≥ 0.8 s. A rotation is measured from its own start pose (forearm up), so the elbow landing a little
+   differently from the zero doesn't matter, and a wrist twist doesn't change the angle either. The hand's
+   position is placed forearm length from the elbow and given as x, y, z (z up at the ceiling, x toward the
+   head) and as spherical (r, polar θ from straight up = the rotation, azimuth φ = 0° toward the head,
+   180° toward the legs).
+4. **Compared with** healthy adult ranges (AAOS, Greene & Heckman 1994): external rotation 80–90°, internal
+   rotation 60–70°. At or above the low end: normal; ≥ 75% of it: a little under; below that: under.
+   Wellness only, not a diagnosis. (Older checks also had flexion, extension and abduction; the server still
+   reads them.)
+
+**Buzzing the band** (`app/band_haptics.py`). Only Sensor Bio's phone SDK can talk to the band's haptic
+motor; neither the website nor the REST API can. So the website queues each buzz (`POST /api/band/buzz
+{"pattern": "zeroed" | "hold_done" | "complete"}`) and a phone app with the SDK collects it
+(`GET /api/band/commands`, about once a second during a check) and calls the SDK's haptic command. A buzz
+not collected within 8 s is dropped. Until that app exists, the website also vibrates the phone itself, or
+beeps where it can't (iPhone browsers don't support vibration). The Mobility page says which will happen.
+
+**Progress and the recovery tracker** (`app/mobility_progress.py`). Each check gets a *mobility score*: the
+average over the two rotations of how far each got as a share of the typical healthy range (100% = full range;
+older checks count only their rotations, so scores stay comparable).
+A check is compared with the previous and the first check of the same shoulder: a move counts as better or
+worse only beyond 5° and the score beyond 3 points, about what the sensor can tell apart. The Mobility page
+shows the score over time and each move's change since the first check. Practice runs are tracked apart and
+never shared.
+
+**Friends.** "Shoulder recovery" is a sharing category like the others, off until the person turns it on per
+group. *Summary* shows "Working on their right shoulder · improving"; *More detail* adds the score and how far
+it has come ("Mobility 78% of a healthy range, up from 61% at their first check"). This is the only category that
+shows a group numbers, and only by choice. After each real check, people in those groups get an activity entry
+and a notification (at most every 12 h per person).
+
+**Sensors.**
+- *Phone:* the browser's motion sensor (`devicemotion`, acceleration including gravity), with the phone
+  strapped to the forearm. Needs a phone browser over HTTPS.
+- *Practice:* made-up readings that follow the on-screen steps, so the flow can be tried on a computer.
+- *Sensor Bio band:* record now, upload after. Neither the REST API nor the SDK (iOS/Android 4.3.1) streams
+  the accelerometer live or can zero it. The band records raw motion in the SDK's offline mode with raw logging
+  on, and the SDK hands it over afterwards (`getDevicePackets` → `imu` CSV, first column `ts(ns)`). So:
+  1. the website times the zero and the two rotations (the band can't stream, so here the hold is a fixed
+     3 s, still ending in a buzz) and sends those wall-clock times (`POST .../markers`);
+  2. a phone app with the SDK uploads the band's `imu` CSV to `POST /api/mobility/band-upload/{code}` (no cookie;
+     the one-time code from the session is the key, valid 24 h);
+  3. the server cuts the recording at those times and runs the same analysis.
+
+  Off until that app exists: `CARECIRCLE_BAND_MOBILITY=1` turns the option on. Still to confirm with
+  Sensor Bio: that offline mode + raw logging can be on for our organization, and the `imu` column
+  names, units and sample rate. The parser takes `x`/`y`/`z`-named columns, else the three after the
+  timestamp, and the analysis doesn't depend on units or axis directions.
+
 ### Still to do
 - Push/email delivery for notifications (hook `notification.created` in `app/events.py`); the site polls today.
 - Group admin tools (remove a member, rename), message edit/delete, 1:1 chats.
@@ -170,6 +244,36 @@ app/main.py                          FastAPI endpoints
   with few steps). Uses accelerometer intensity (ENMO), variability and the dominant rhythm (FFT).
 - **Sleep, naps, resting HR and HRV** from the processed export. Per-minute HR and RMSSD come from
   beat-to-beat data where there are enough clean beats.
+
+### Other people's exports as test data (`pipeline/import_raw.py`)
+For raw-only exports (`imu.csv`, `bbi.csv`, `skin_temperature.csv`, `ppg.csv` per day, no
+processed folders), run this once per person:
+
+```
+python -m pipeline.import_raw --zip path\to\export.zip --alias person-a
+```
+
+It reads straight from the zip and writes `data/private/<alias>/derived/`. That folder is
+git-ignored: never commit it.
+
+- **Left out:** the Sensor Bio user id (the zip's top folder) and the export job id (in the
+  file name). The dataset is known only by its alias, so don't use a real name as the alias.
+  `ppg.csv` (the raw optical waveform) is never opened.
+- **Dates:** every timestamp moves by whole calendar days, so the last full day becomes
+  yesterday. Local clock times and the weekly rhythm stay the same.
+- **Worked out locally,** because there's no processed export:
+  - steps, from walking rhythm;
+  - main sleep, from wrist stillness (angle moving < 5°, smoothed over 30 min, at least 3 h,
+    starting 6 pm–6 am);
+  - resting HR, as the lowest 30 minutes during sleep;
+  - resting HRV, as the median RMSSD during sleep.
+
+  Sleep stages and Sensor Bio's scores stay blank.
+
+Using an imported dataset: on the profile page, a demo band shows a **Recorded data** picker
+(or call `POST /api/band/demo {"dataset": "person-a"}`). Each person can use a different dataset.
+Switching to another dataset, or from the demo to a real band, clears that person's stored
+daily history, so the baseline is built only from the new data.
 
 ### Signals (all relative to the person's own last 14 days, need ≥3 days of baseline)
 | Signal | Trigger | Circle sees (trend / summary) |

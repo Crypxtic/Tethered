@@ -98,6 +98,10 @@ def shared_view(subject: int, circle_id: int, status: dict | None, live: dict | 
             if live.get("inferred"):
                 shown["inferred"] = True
             out["presence"] = shown
+    from .mobility_progress import shared as mobility_shared   # late import: mobility needs status-free db only
+    mob = mobility_shared(subject, lvl("mobility"))
+    if mob:
+        out["mobility"] = mob
     if bed and lvl("sleep") != "off":
         out["bedtime"] = {"usual_time": bed["usual_time"], "source": bed["source"],
                           "in_window": bed["in_window"], "past": bed["minutes_from_bedtime"] > 0 and bed["in_window"]}

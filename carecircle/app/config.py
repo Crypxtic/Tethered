@@ -57,6 +57,11 @@ def demo_mode() -> bool:
     return os.environ.get("CARECIRCLE_DEMO") == "1"
 
 
+# Band-recorded mobility checks: the website times the exercise, a phone app with the
+# Sensor Bio SDK uploads the band's recorded motion data afterwards. Off until that app exists.
+BAND_MOBILITY = os.environ.get("CARECIRCLE_BAND_MOBILITY", "0") == "1"
+
+
 def sensorbio_org_configured() -> bool:
     return bool(SENSORBIO_API_KEY)
 
