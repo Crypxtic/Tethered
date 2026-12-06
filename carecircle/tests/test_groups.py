@@ -223,6 +223,33 @@ def test_goals_set_expectations(mk):
     assert b["sleep_min"]["value"] == 540 and b["steps"]["why"] == "your step goal"
 
 
+def _days(n, **cols):
+    idx = [TODAY - timedelta(days=n - 1 - i) for i in range(n)]
+    cols = {m: float("nan") for m in baseline.METRICS} | cols   # real sources always have every column
+    return pd.DataFrame({c: v if isinstance(v, list) else [v] * n for c, v in cols.items()}, index=idx)
+
+
+def test_compute_from_needs_no_stored_user():
+    # The demo engine replays a recording with no stored history: same baseline, same rules.
+    frame = _days(10, sleep_min=480.0, resting_hr=50.0, resting_hrv=80.0, steps=9000.0, bed_hour=23.0)
+    b = baseline.compute_from(frame, TODAY, None)
+    assert b["sleep_min"]["value"] == 480 and b["sleep_min"]["source"] == "personal" and b["sleep_min"]["days"] == 9
+
+
+def test_three_short_nights_are_worth_a_check_in():
+    frame = _days(10, sleep_min=[480.0] * 7 + [390.0] * 3)   # 81% of usual, 3 nights running
+    sigs = baseline.evaluate(frame, TODAY, baseline.compute_from(frame, TODAY, None))
+    assert [(s.kind, s.severity) for s in sigs] == [("sleep_low", 2)]
+
+
+def test_low_wear_only_when_the_source_knows_wear_time():
+    frame = _days(10, sleep_min=480.0, worn_min=[900] * 9 + [200])
+    sigs = baseline.evaluate(frame, TODAY, baseline.compute_from(frame, TODAY, None))
+    assert [s.kind for s in sigs] == ["low_wear"] and sigs[0].category == "presence"
+    no_wear = frame.drop(columns="worn_min")   # stored daily_metrics have no wear time
+    assert baseline.evaluate(no_wear, TODAY, baseline.compute_from(no_wear, TODAY, None)) == []
+
+
 def test_history_accumulates(mk, fake_band):
     ana = mk("Ana")
     fake_band(ana.uid, fake_days().tail(5))

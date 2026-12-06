@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import db, privacy
+from . import baseline, db, privacy
 from . import signals as S
 from .config import CHECKIN_QUIET_HOURS, PROMPT_COOLDOWN_HOURS, TZ
 from .data import source_from_spec
@@ -71,12 +71,14 @@ def _process_user(u: dict, start: pd.Timestamp, end: pd.Timestamp) -> None:
     src = source_from_spec(db.jload(u["data_source"]))
     minutes, daily = src.minutes(), src.daily()
 
-    # mornings crossed → daily signals
+    # mornings crossed → daily signals, against the same baseline the website uses
+    profile = baseline.profile_for(u["id"])
     day = start.normalize()
     while day <= end:
         morning = day + pd.Timedelta(hours=MORNING_HOUR)
         if start < morning <= end:
-            for sig in S.daily_signals(daily, day.date()):
+            d = day.date()
+            for sig in baseline.evaluate(daily, d, baseline.compute_from(daily, d, profile)):
                 _emit(u, sig, morning)
         day += pd.Timedelta(days=1)
 

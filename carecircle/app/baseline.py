@@ -9,6 +9,10 @@ much between people and devices, so they wait for personal history.
 `evaluate()` compares recent days against that baseline and returns the same
 `signals.Signal` objects the rest of the app (privacy, circles) already uses.
 These are wellness patterns, not diagnoses, and the wording stays observational.
+
+This is the only baseline in the app: the website (`status.py`, from stored
+`daily_metrics`) and the demo engine (`engine.py`, from a recorded or simulated
+source) both call `compute_from()` + `evaluate()`.
 """
 from __future__ import annotations
 
@@ -18,11 +22,13 @@ import pandas as pd
 
 from . import db
 from . import signals as S
+from .config import BASELINE_DAYS, MIN_BASELINE_DAYS
 
-BASELINE_WINDOW = 28     # days of history that count toward "usual"
-FULLY_PERSONAL = 7       # with this many days, the profile expectation drops out
-PRIOR_WEIGHT = 3         # the profile expectation counts like this many days
-MIN_DAYS = 3             # personal-only metrics need this many days
+BASELINE_WINDOW = BASELINE_DAYS  # days of history that count toward "usual"
+FULLY_PERSONAL = 7               # with this many days, the profile expectation drops out
+PRIOR_WEIGHT = 3                 # the profile expectation counts like this many days
+MIN_DAYS = MIN_BASELINE_DAYS     # personal-only metrics need this many days
+LOW_WEAR_MIN = 6 * 60            # band on less than this → "signals are less reliable"
 
 METRICS = ("sleep_min", "resting_hr", "resting_hrv", "steps", "bed_hour")
 LABELS = {"sleep_min": "Sleep", "resting_hr": "Resting heart rate", "resting_hrv": "HRV",
@@ -135,7 +141,7 @@ def profile_expectations(profile: dict | None, today: date) -> dict[str, dict]:
     return out
 
 
-def _profile(user_id: int) -> dict | None:
+def profile_for(user_id: int) -> dict | None:
     p = db.q1("SELECT * FROM health_profiles WHERE user_id=?", user_id)
     if p:
         p["medications"] = db.jload(p["medications"]) or []
@@ -153,10 +159,15 @@ def history(user_id: int, upto: date, days: int = BASELINE_WINDOW + 7) -> pd.Dat
 
 
 def compute(user_id: int, as_of: date, frame: pd.DataFrame | None = None) -> dict[str, dict]:
-    """Baseline per metric: {value, spread, days, source, why}."""
+    """Baseline per metric for a stored user: {value, spread, days, source, why}."""
     frame = history(user_id, as_of) if frame is None else frame
+    return compute_from(frame, as_of, profile_for(user_id))
+
+
+def compute_from(frame: pd.DataFrame, as_of: date, profile: dict | None) -> dict[str, dict]:
+    """Baseline per metric from any daily frame (index: date) and a health profile (or None)."""
     prior = frame[(frame.index < as_of) & (frame.index >= as_of - timedelta(days=BASELINE_WINDOW))]
-    expect = profile_expectations(_profile(user_id), as_of)
+    expect = profile_expectations(profile, as_of)
     out = {}
     for m in METRICS:
         vals = prior[m].dropna().astype(float) if m in prior else pd.Series(dtype=float)
@@ -199,7 +210,7 @@ def evaluate(frame: pd.DataFrame, as_of: date, base: dict[str, dict]) -> list[S.
         ratio = today["sleep_min"] / b["value"]
         short = int((recent["sleep_min"].dropna() < b["value"] * 0.85).sum())
         if ratio < 0.7 or short >= 2:
-            sev = 2 if ratio < 0.7 and short >= 2 else 1
+            sev = 2 if (ratio < 0.7 and short >= 2) or short >= 3 else 1
             out.append(S.Signal(
                 "sleep_low", "sleep", sev, d,
                 self_text=f"You slept {today['sleep_min'] / 60:.1f} h last night, {(1 - ratio):.0%} under {_usual(b)} "
@@ -252,4 +263,13 @@ def evaluate(frame: pd.DataFrame, as_of: date, base: dict[str, dict]) -> list[S.
                 circle_trend="Moving less than usual for a few days", circle_summary="Quieter than usual",
                 evidence={"low_days": low, "baseline_steps": b["value"]},
                 suggested_checkins=S.CHECKIN_IDEAS["activity"]))
+
+    # Not wearing / not syncing: presence, never alarming. Only sources that know wear time have it.
+    worn = today.get("worn_min")
+    if worn is not None and pd.notna(worn) and worn < LOW_WEAR_MIN:
+        out.append(S.Signal(
+            "low_wear", "presence", 1, d,
+            self_text=f"Your band was only on for about {worn / 60:.0f} h. Signals are less reliable on days like this.",
+            circle_trend="Hasn't been wearing their band much", circle_summary="Off the grid a bit",
+            evidence={"worn_min": int(worn)}, suggested_checkins=S.CHECKIN_IDEAS["presence"]))
     return out

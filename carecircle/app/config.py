@@ -16,8 +16,8 @@ TZ = os.environ.get("CARECIRCLE_TZ", "America/Chicago")
 WEB_DIR = ROOT / "web"
 
 # Signal engine tuning
-BASELINE_DAYS = 14          # look-back window for a person's "usual"
-MIN_BASELINE_DAYS = 3       # need this many prior days before judging anything
+BASELINE_DAYS = 28          # look-back window for a person's "usual" (app/baseline.py)
+MIN_BASELINE_DAYS = 3       # personal-only metrics (HRV, bedtime, calm HR) need this many prior days
 PROMPT_COOLDOWN_HOURS = 24  # a supporter gets at most one prompt per person per day
 CHECKIN_QUIET_HOURS = 6     # after someone checks in, others aren't prompted for a while
 

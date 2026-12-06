@@ -28,7 +28,7 @@ Sign up / sign in → link your band → health information → personal dashboa
 | `app/api.py` | `/api/*`: auth, band linking, profile, dashboard |
 | `app/auth.py` | scrypt password hashes; HttpOnly session cookie (only its sha256 is stored) |
 | `app/sensorbio.py` | Sensor Bio OAuth2 + HTTP/2 API client, token refresh, 10-minute response cache |
-| `app/health.py` | One dashboard shape for both live Sensor Bio and the recorded demo band; reuses `signals.py` for the "how you're doing" notes |
+| `app/health.py` | One dashboard shape for both live Sensor Bio and the recorded demo band; gets its "how you're doing" notes from `baseline.py` |
 | `app/events.py` | Tiny event bus (`user.signed_up`, `band.linked`, …) for notifications and other features to hook into |
 
 ### Connecting real Sensor Bio bands
@@ -139,17 +139,19 @@ Time on the charger doesn't count as data:
   `CARECIRCLE_REFRESH_MINUTES` (default 30, `0` = off), so changes reach groups without anyone opening the site.
 
 ### Baseline
+`app/baseline.py` is the only baseline in the app: the website (from stored `daily_metrics`) and the demo
+engine (from the recording / simulated people) both use `compute_from()` + `evaluate()`.
 `daily_metrics` keeps every day ever seen per person, so history keeps growing past what one API call returns.
-For each of sleep, resting HR, HRV, steps and bedtime, the baseline is the median of the last 28 stored days:
+For each of sleep, resting HR, HRV, steps and bedtime, the baseline is the median of the last 28 days before today
+(`BASELINE_DAYS` in `app/config.py`):
 - **7+ days:** the person's own data only.
 - **1-6 days:** blended with an expectation from their health information (weighted like 3 days).
 - **No data:** the expectation alone. Sleep: their goal, else 9 h under 18 / 8 h / 7.5 h from 65. Steps: their goal,
-  else 8,000 (6,000 from 65). Resting HR: 66 (female) / 62 (male) / 64, minus 8 with a beta-blocker in their medications.
+  else 8,000 (6,000 from 65). Resting HR: 68 (female) / 64 (male) / 66, adjusted for age 65+, BMI and medication (−8 on a beta-blocker,
+  +4 on stimulants, albuterol or thyroid medication).
   HRV and bedtime have no default (they vary too much between people and devices) and wait for 3 days of data.
 
-Notes come from: last night under 70% of usual sleep or 2 of 3 nights under 85%; bedtime 1 h+ later on 2 of 3 nights;
-HRV 25%+ below usual and/or resting HR 4+ bpm above (not judged on a population default); 2 of the last 3 finished
-days under 60% of usual steps. These are wellness patterns, not diagnoses.
+The notes it raises are listed under [Signals](#signals). These are wellness patterns, not diagnoses.
 
 ### Still to do
 - Push/email delivery for notifications (hook `notification.created` in `app/events.py`); the site polls today.
@@ -166,7 +168,8 @@ data/derived/minutes.csv             per minute: worn?, activity, intensity, cad
 data/derived/daily.csv               per day: sleep, resting HR/HRV, recovery, steps, active min, bedtime, wear
    │  app/data.py                    RealSource = the recording; SyntheticSource = extra people for the demo
    ▼
-app/signals.py                       compares each person to *their own* usual → gentle signals
+app/baseline.py                      each person's *own* usual → gentle daily signals (one baseline for site + demo)
+app/signals.py                       signal shape, the overall word, intraday checks (tense stretches, sitting)
 app/engine.py                        clock → signals → private nudges → check-in prompts (rate limited)
 app/privacy.py                       the one gate between a person's data and anyone else
 app/main.py                          FastAPI endpoints
@@ -180,15 +183,20 @@ app/main.py                          FastAPI endpoints
 - **Sleep, naps, resting HR and HRV** from the processed export. Per-minute HR and RMSSD come from
   beat-to-beat data where there are enough clean beats.
 
-### Signals (all relative to the person's own last 14 days, need ≥3 days of baseline)
+### Signals
+Daily signals compare against the [baseline](#baseline) (28 days, blended with the health profile while history
+is short). HRV and bedtime need 3 days of the person's own data; resting HR isn't judged against the profile
+expectation alone. Tense stretches compare with the person's calm heart rate (still, awake minutes over the same
+28 days; needs 2 h of them).
+
 | Signal | Trigger | Circle sees (trend / summary) |
 |---|---|---|
-| sleep_low | last night <70% of usual, or 2 of 3 nights <85% | "Sleeping less than usual…" / "Sleep's been rough" |
-| late_nights | bedtime >1 h later than usual on 2 of 3 nights | "Later nights than usual" / "Off their usual rhythm" |
+| sleep_low | last night <70% of usual, or 2 of 3 nights <85% (worth a check-in if both, or all 3 nights) | "Sleeping less than usual…" / "Sleep's been rough" |
+| late_nights | bedtime >1 h later than usual on 2 of 3 nights (own history only) | "Later nights than usual" / "Off their usual rhythm" |
 | recovery_low | overnight HRV ≥25% below usual and/or resting HR ≥4 bpm above | "Body seems more run-down…" / "Running low" |
-| activity_low | 2 of 3 days under 60% of usual steps | "Moving less than usual…" / "Quieter than usual" |
+| activity_low | 2 of the last 3 finished days under 60% of usual steps | "Moving less than usual…" / "Quieter than usual" |
 | stress_stretch | HR ≥15 bpm over calm baseline for 20 of 30 still minutes | "Had a tense afternoon (Mon)" / "Tense day" |
-| low_wear | band on <6 h | "Hasn't been wearing their band much" |
+| low_wear | band on <6 h (sources that know wear time: the recording, simulated people) | "Hasn't been wearing their band much" |
 | move nudge (private only) | ≥90 min still while awake, 9am–9pm | never shared |
 
 These are wellness patterns, not diagnoses, and the wording stays observational.
