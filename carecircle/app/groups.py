@@ -16,8 +16,8 @@ from pydantic import BaseModel, Field
 
 from . import activity, db, engine, events, presence, privacy, status
 from .auth import current_user, iso, user_from_request, utcnow
+from .config import APP_SCHEME, PUBLIC_URL
 from .realtime import hub
-from .config import PUBLIC_URL
 
 router = APIRouter(prefix="/api")
 
@@ -236,6 +236,12 @@ def _valid_invite(code: str) -> dict:
     return inv
 
 
+def invite_links(code: str) -> dict:
+    """`url` is what people share: it opens the app (universal link, or the /join page that
+    hands off to the app). `app_url` opens the app directly."""
+    return {"url": f"{PUBLIC_URL}/join/{code}", "app_url": f"{APP_SCHEME}://join/{code}"}
+
+
 @router.post("/groups/{gid}/invites", status_code=201)
 def create_invite(gid: int, user=Depends(current_user)):
     m = _member(user, gid)
@@ -250,7 +256,7 @@ def create_invite(gid: int, user=Depends(current_user)):
           code, gid, user["id"], _now(), expires, INVITE_USES)
     activity.log(user["id"], "invite_created", f"Created an invite to {g['name']}", actor=user["id"], circle_id=gid,
                  detail={"code": code})
-    return {"code": code, "url": f"{PUBLIC_URL}/#/join/{code}", "expires_at": expires}
+    return {"code": code, **invite_links(code), "expires_at": expires, "uses": 0, "max_uses": INVITE_USES}
 
 
 @router.get("/groups/{gid}/invites")
@@ -259,7 +265,7 @@ def list_invites(gid: int, user=Depends(current_user)):
     rows = db.q("""SELECT code, created_at, expires_at, uses, max_uses FROM circle_invites
                    WHERE circle_id=? AND created_by=? AND revoked=0 AND expires_at>? AND uses<max_uses
                    ORDER BY created_at DESC""", gid, user["id"], _now())
-    return [{**r, "url": f"{PUBLIC_URL}/#/join/{r['code']}"} for r in rows]
+    return [{**r, **invite_links(r["code"])} for r in rows]
 
 
 @router.delete("/groups/{gid}/invites/{code}")

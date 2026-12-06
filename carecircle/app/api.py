@@ -9,6 +9,8 @@ from datetime import date, datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from urllib.parse import urlencode
+
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -92,6 +94,15 @@ def _me(user: dict) -> dict:
 def is_admin(user: dict) -> bool:
     acct = db.q1("SELECT email FROM accounts WHERE user_id=?", user["id"])
     return bool(acct and acct["email"].lower() in cfg.ADMIN_EMAILS)
+
+
+class ConnectIn(BaseModel):
+    app: bool = False          # started from the Android app: hand the code back to the app
+
+
+class CompleteIn(BaseModel):
+    code: str = Field(..., min_length=1, max_length=2048)
+    state: str = Field(..., min_length=1, max_length=256)
 
 
 class SettingsIn(BaseModel):
@@ -227,16 +238,24 @@ def link_demo(user=Depends(current_user)):
 
 
 @router.post("/band/connect")
-def connect_sensorbio(user=Depends(current_user)):
-    """Start the Sensor Bio OAuth flow; the browser navigates to the returned URL."""
+def connect_sensorbio(body: ConnectIn | None = None, user=Depends(current_user)):
+    """Start the Sensor Bio OAuth flow; the browser navigates to the returned URL.
+    With `{"app": true}` the callback hands the code back to the Android app
+    (`{APP_SCHEME}://band/callback`), which finishes with POST /api/band/complete."""
     if not sensorbio_configured():
         raise HTTPException(503, "Sensor Bio isn't set up on this server yet (missing client id/secret).")
-    return {"url": sensorbio.authorize_url(user["id"])}
+    return {"url": sensorbio.authorize_url(user["id"], app=bool(body and body.app)),
+            "callback_scheme": cfg.APP_SCHEME}
 
 
 @router.get("/band/callback", include_in_schema=False)
 def sensorbio_callback(request: Request, code: str | None = None, state: str | None = None,
                        error: str | None = None):
+    if state and state.startswith(sensorbio.APP_STATE_PREFIX):
+        # The app's sign-in sheet has no session cookie: pass the code back to the app, which
+        # finishes the link with its own session (POST /api/band/complete checks the state is theirs).
+        q = {"error": error} if error else {"code": code or "", "state": state}
+        return RedirectResponse(f"{cfg.APP_SCHEME}://band/callback?{urlencode(q)}")
     user = auth.user_from_request(request)
     if not user:
         return RedirectResponse("/#/signin")
@@ -256,15 +275,33 @@ def sensorbio_callback(request: Request, code: str | None = None, state: str | N
 
 @router.post("/band/sdk-token")
 def band_sdk_token(response: Response, user=Depends(current_user)):
-    """For our mobile app: a fresh single-use Sensor Bio SDK token for the signed-in person.
+    """For our mobile apps: a fresh single-use Sensor Bio SDK token for the signed-in person, plus the
+    Sensor Bio user id the app registers as (chosen here, so a phone can't claim someone else's account).
     Returns only the token and organization id, never the SDK Key. One token per sign-in, no caching."""
     if not sensorbio_sdk_configured():
         raise HTTPException(503, "The Sensor Bio SDK isn't set up on this server (missing SDK key).")
     response.headers["Cache-Control"] = "no-store"
     try:
-        return sensorbio.sdk_token()
+        minted = sensorbio.sdk_token()
     except sensorbio.SensorBioError as e:
         raise HTTPException(502 if e.status else 503, "Couldn't get a Sensor Bio sign-in token right now.")
+    return {**minted, "user_id": sensorbio.sdk_user_id(user["id"])}
+
+
+@router.post("/band/complete")
+def complete_sensorbio(body: CompleteIn, user=Depends(current_user)):
+    """Finish a Sensor Bio sign-in started from the app. The state must be one this person
+    started in the last 15 minutes, so a code can't be attached to someone else's account."""
+    if not body.state.startswith(sensorbio.APP_STATE_PREFIX) or not sensorbio.consume_state(body.state, user["id"]):
+        raise HTTPException(400, "That sign-in attempt expired. Please try again.")
+    try:
+        sb_user = sensorbio.link_with_code(user["id"], body.code)
+    except sensorbio.SensorBioError:
+        raise HTTPException(502, "Sensor Bio didn't accept the sign-in. Please try again.")
+    db.ex("UPDATE users SET data_source=NULL WHERE id=?", user["id"])
+    _prefill_profile(user["id"], sb_user)
+    events.emit("band.linked", user_id=user["id"], provider="sensorbio")
+    return _me(user)
 
 
 @router.post("/band/org-request", status_code=201)

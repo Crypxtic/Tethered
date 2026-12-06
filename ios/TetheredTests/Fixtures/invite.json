@@ -1,0 +1,8 @@
+{
+ "code": "TCXS-GMPF",
+ "url": "http://localhost:8000/join/TCXS-GMPF",
+ "app_url": "tethered://join/TCXS-GMPF",
+ "expires_at": "2026-12-13T05:27:54+00:00",
+ "uses": 0,
+ "max_uses": 25
+}

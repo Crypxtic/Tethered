@@ -260,27 +260,6 @@ CREATE TABLE IF NOT EXISTS charge_sessions (    -- each time the band was on its
     full_notified TEXT                           -- when we said "fully charged"
 );
 CREATE INDEX IF NOT EXISTS charge_sessions_user ON charge_sessions(user_id, id);
-CREATE TABLE IF NOT EXISTS mobility_sessions (  -- shoulder mobility checks
-    id           INTEGER PRIMARY KEY,
-    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at   TEXT NOT NULL,
-    side         TEXT NOT NULL,                  -- left | right
-    source       TEXT NOT NULL,                  -- phone | band | practice
-    status       TEXT NOT NULL DEFAULT 'started',-- started | zeroed | done | failed
-    zeroed_at    TEXT,
-    calibration  TEXT,                           -- JSON: the stored "zero" readings and reference
-    completed_at TEXT,
-    results      TEXT,                           -- JSON: per-movement angles, positions, verdicts
-    summary      TEXT                            -- JSON: overall verdict
-);
-CREATE INDEX IF NOT EXISTS mobility_user ON mobility_sessions (user_id, id);
-CREATE TABLE IF NOT EXISTS mobility_readings (  -- raw accelerometer readings, gzip JSON
-    session_id INTEGER NOT NULL REFERENCES mobility_sessions(id) ON DELETE CASCADE,
-    phase      TEXT NOT NULL,                    -- zero | exercise
-    steps      TEXT,                             -- JSON: [{movement, start, end}] (ms, same clock as t)
-    data       BLOB NOT NULL,
-    PRIMARY KEY (session_id, phase)
-);
 CREATE TABLE IF NOT EXISTS org_link_requests ( -- "please link my band through the organization"
     user_id      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     requested_at TEXT NOT NULL,

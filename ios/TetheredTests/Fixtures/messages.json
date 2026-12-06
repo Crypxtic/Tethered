@@ -1,0 +1,46 @@
+[
+ {
+  "id": 1,
+  "kind": "system",
+  "at": "2026-12-06T05:27:54+00:00",
+  "from_user": null,
+  "from_name": null,
+  "to_user": null,
+  "to_name": null,
+  "body": "Ada Lovelace created the group",
+  "nudge_type": null
+ },
+ {
+  "id": 2,
+  "kind": "system",
+  "at": "2026-12-06T05:27:54+00:00",
+  "from_user": null,
+  "from_name": null,
+  "to_user": null,
+  "to_name": null,
+  "body": "Bob joined",
+  "nudge_type": null
+ },
+ {
+  "id": 3,
+  "kind": "text",
+  "at": "2026-12-06T05:27:54+00:00",
+  "from_user": 2,
+  "from_name": "Bob",
+  "to_user": null,
+  "to_name": null,
+  "body": "hi",
+  "nudge_type": null
+ },
+ {
+  "id": 4,
+  "kind": "nudge",
+  "at": "2026-12-06T05:27:54+00:00",
+  "from_user": 1,
+  "from_name": "Ada Lovelace",
+  "to_user": 2,
+  "to_name": "Bob",
+  "body": "thinking of you",
+  "nudge_type": "general"
+ }
+]

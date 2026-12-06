@@ -16,7 +16,11 @@ from typing import Literal
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+import html
+import json
+import re
+
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -26,10 +30,10 @@ from .api import router as web_api
 from .groups import refresh_all
 from .reminders import send_due as send_reminders
 from .admin import router as admin_api
-from .mobility import router as mobility_api
 from .groups import router as groups_api
 from .auth import current_user
-from .config import REFRESH_MINUTES, TZ, WEB_DIR, demo_mode
+from .config import (ANDROID_CERT_SHA256, ANDROID_PACKAGE, APP_SCHEME, IOS_APP_ID, REFRESH_MINUTES, TZ, WEB_DIR,
+                     demo_mode)
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -62,7 +66,6 @@ app = FastAPI(title="Care Circles", version="0.2.0", lifespan=lifespan,
 app.include_router(web_api)
 app.include_router(groups_api)
 app.include_router(admin_api)
-app.include_router(mobility_api)
 
 
 @app.middleware("http")
@@ -452,6 +455,44 @@ def sim_advance(body: ClockIn):
 def sim_reset():
     from scripts.seed_demo import seed
     return seed()
+
+
+# ------------------------------------------------------------------ Android app links
+@app.get("/.well-known/assetlinks.json", include_in_schema=False)
+def android_asset_links():
+    """Lets https invite links (/join/CODE) open the Android app. Needs CARECIRCLE_ANDROID_CERT_SHA256."""
+    if not ANDROID_CERT_SHA256:
+        raise HTTPException(404)
+    return JSONResponse([{"relation": ["delegate_permission/common.handle_all_urls"],
+                          "target": {"namespace": "android_app", "package_name": ANDROID_PACKAGE,
+                                     "sha256_cert_fingerprints": ANDROID_CERT_SHA256}}])
+
+
+@app.get("/.well-known/apple-app-site-association", include_in_schema=False)
+def apple_app_site_association():
+    """Lets https invite links (/join/CODE) open the iOS app. Needs CARECIRCLE_IOS_APP_ID."""
+    if not IOS_APP_ID:
+        raise HTTPException(404)
+    return JSONResponse({"applinks": {"details": [{"appIDs": [IOS_APP_ID],
+                                                    "components": [{"/": "/join/*"}]}]}})
+
+
+@app.get("/join/{code}", include_in_schema=False)
+def join_link(code: str):
+    """An invite link opened on a phone without the app taking it: hand off to the app."""
+    clean = re.sub(r"[^A-Za-z0-9-]", "", code)[:16]
+    app_url = html.escape(f"{APP_SCHEME}://join/{clean}", quote=True)
+    shown = html.escape(clean)
+    js_url = json.dumps(f"{APP_SCHEME}://join/{clean}")
+    return HTMLResponse(f"""<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Join on Tethered</title>
+<style>body{{font:17px -apple-system,system-ui,sans-serif;max-width:28rem;margin:15vh auto;padding:0 1.5rem;text-align:center}}
+a.b{{display:inline-block;margin:1rem 0;padding:.8rem 1.4rem;border-radius:.8rem;background:#3a887a;color:#fff;text-decoration:none}}
+code{{font-size:1.6rem;letter-spacing:.1em}}</style></head><body>
+<h1>You're invited</h1><p>Open this invite in the Tethered app.</p>
+<a class="b" href="{app_url}">Open in Tethered</a>
+<p>Or enter this code in the app under Groups → Join with a code:</p><p><code>{shown}</code></p>
+<script>location.href={js_url};</script></body></html>""", headers={"Cache-Control": "no-store"})
 
 
 # ------------------------------------------------------------------ website

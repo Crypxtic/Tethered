@@ -1,0 +1,12 @@
+{
+ "levels": {
+  "overall": "summary",
+  "sleep": "trend",
+  "recovery": "off",
+  "activity": "off",
+  "stress": "off",
+  "presence": "summary"
+ },
+ "tracked": true,
+ "paused_until": null
+}

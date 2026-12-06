@@ -1,0 +1,14 @@
+{
+ "birth_date": null,
+ "sex": null,
+ "height_cm": null,
+ "weight_kg": null,
+ "units": "metric",
+ "conditions": [],
+ "medications": [],
+ "allergies": [],
+ "emergency_name": null,
+ "emergency_phone": null,
+ "goal_steps": null,
+ "goal_sleep_min": null
+}

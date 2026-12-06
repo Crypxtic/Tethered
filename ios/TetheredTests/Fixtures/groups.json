@@ -1,0 +1,22 @@
+[
+ {
+  "id": 1,
+  "name": "Family",
+  "kind": "peer",
+  "focus_user": null,
+  "role": "peer",
+  "member_count": 2,
+  "unread": 1,
+  "members": [
+   {
+    "id": 1,
+    "name": "Ada Lovelace"
+   },
+   {
+    "id": 2,
+    "name": "Bob"
+   }
+  ],
+  "attention": []
+ }
+]
