@@ -59,7 +59,7 @@ export async function dashboardPage(el, { session, go }) {
   // ---------- header + overall
   const head = h("div.page-head",
     h("div",
-      h("h1", `Hi ${name}`),
+      h("h1", `Hi, ${name}!`),
       h("p.muted", `${fmt.day(d.as_of)} · ${d.device.type}${d.device.battery != null ? ` · battery ${d.device.battery}%` : ""}`),
       h("p", syncChip(d.device.last_upload, { tz: session.me.settings?.tz }), d.source === "demo" ? h("span.small.muted", " (recorded demo data)") : null)),
     h("button.btn.secondary", { onclick: () => dashboardPage(el, { session, go }) }, "Refresh"));
