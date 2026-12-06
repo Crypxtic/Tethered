@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "tethered",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--app-dir",
+        "carecircle",
+        "--port",
+        "8000",
+        "--reload",
+        "--reload-dir",
+        "carecircle"
+      ],
+      "port": 8000
+    }
+  ]
+}

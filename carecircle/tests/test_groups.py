@@ -1,0 +1,230 @@
+"""Groups: invites, status sharing through privacy, nudges, chat, activity log, baseline."""
+import json
+from datetime import date, timedelta
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from app import baseline, db, health
+from app import config as cfg
+from app.main import app
+
+TODAY = date(2026, 12, 4)
+
+
+@pytest.fixture
+def mk(tmp_path, monkeypatch):
+    monkeypatch.setattr(cfg, "DB_PATH", tmp_path / "groups.db")
+    monkeypatch.setattr(db, "DB_PATH", cfg.DB_PATH)
+    db.reset(cfg.DB_PATH)
+
+    def make(name):
+        c = TestClient(app)
+        r = c.post("/api/auth/signup", json={"name": name, "email": f"{name.lower()}@example.com",
+                                             "password": "long enough pw"})
+        assert r.status_code == 201
+        c.uid = r.json()["id"]
+        return c
+    return make
+
+
+def fake_days(sleep_last=(480, 480), steps=9000, hrv_last=80):
+    """12 ordinary days, then the last two nights as given."""
+    days = [TODAY - timedelta(days=i) for i in range(13, -1, -1)]
+    rows = []
+    for i, d in enumerate(days):
+        tail = i >= len(days) - 2
+        rows.append({"date": d, "steps": steps, "sleep_min": sleep_last[i - len(days) + 2] if tail else 470 + i % 3 * 10,
+                     "resting_hr": 55, "resting_hrv": hrv_last if i == len(days) - 1 else 80, "bed_hour": 23.5,
+                     "sleep_score": 80, "recovery_score": 60, "activity_score": 70, "worn_min": 1200})
+    return pd.DataFrame(rows).set_index("date")
+
+
+@pytest.fixture
+def fake_band(monkeypatch):
+    """Per-user fake band data; set `fake_band[uid] = DataFrame`."""
+    store = {}
+
+    def load(uid):
+        if uid not in store:
+            return None
+        return {"as_of": TODAY, "days": store[uid], "note": None,
+                "snapshot": {"sleep": None, "vitals": {}, "device": {"type": "test", "battery": 80,
+                                                                     "last_upload": "2026-12-04T08:00:00+00:00"}}}
+    monkeypatch.setattr(health, "load", load)
+
+    def link(uid, frame):
+        store[uid] = frame
+        db.ex("INSERT OR REPLACE INTO band_links (user_id, provider, linked_at) VALUES (?, 'demo', '2026-12-01')", uid)
+    return link
+
+
+def group_with(ana, ben, kind="peer"):
+    gid = ana.post("/api/groups", json={"name": "Family", "kind": kind}).json()["id"]
+    inv = ana.post(f"/api/groups/{gid}/invites").json()
+    # codes are forgiving: lower case and no dash still work
+    code = inv["code"].replace("-", "").lower()
+    assert ben.get(f"/api/invites/{code}").json()["group"]["name"] == "Family"
+    assert ben.post(f"/api/invites/{code}/accept").json()["group_id"] == gid
+    return gid, inv
+
+
+# ------------------------------------------------------------------ invites
+def test_create_invite_join(mk):
+    ana, ben = mk("Ana"), mk("Ben")
+    gid, inv = group_with(ana, ben)
+    assert inv["url"].endswith(f"/#/join/{inv['code']}")
+    names = {m["name"] for m in ana.get(f"/api/groups/{gid}").json()["members"]}
+    assert names == {"Ana", "Ben"}
+    # Ana was told; Ben's join is in both logs; the chat shows it
+    assert any(n["kind"] == "member_joined" for n in ana.get("/api/notifications").json()["items"])
+    assert any(a["kind"] == "group_joined" for a in ben.get("/api/activity").json())
+    assert any(m["kind"] == "system" and "Ben joined" in m["body"] for m in ana.get(f"/api/groups/{gid}/messages").json())
+    # outsiders can't see the group
+    assert mk("Cal").get(f"/api/groups/{gid}").status_code == 404
+
+
+def test_bad_revoked_and_care_invites(mk):
+    ana, ben = mk("Ana"), mk("Ben")
+    assert ben.get("/api/invites/ABCD-EFGH").status_code == 404
+    gid = ana.post("/api/groups", json={"name": "Ana's corner", "kind": "care"}).json()["id"]
+    code = ana.post(f"/api/groups/{gid}/invites").json()["code"]
+    ben.post(f"/api/invites/{code}/accept")
+    assert ben.post(f"/api/groups/{gid}/invites").status_code == 403  # only the focus person invites
+    ana.delete(f"/api/groups/{gid}/invites/{code}")
+    assert mk("Cal").post(f"/api/invites/{code}/accept").status_code == 404
+
+
+def test_leave_group(mk):
+    ana, ben = mk("Ana"), mk("Ben")
+    gid, _ = group_with(ana, ben)
+    ben.delete(f"/api/groups/{gid}/members/me")
+    assert ben.get(f"/api/groups/{gid}").status_code == 404
+    assert [g["id"] for g in ana.get("/api/groups").json()] == [gid]
+
+
+# ------------------------------------------------------------------ status, privacy, nudges
+def test_status_change_reaches_group_without_numbers(mk, fake_band):
+    ana, ben = mk("Ana"), mk("Ben")
+    gid, _ = group_with(ana, ben)
+    fake_band(ana.uid, fake_days())
+    assert ben.get(f"/api/groups/{gid}").status_code == 200
+    card = next(m for m in ben.get(f"/api/groups/{gid}").json()["members"] if m["name"] == "Ana")
+    assert card["overall"]["state"] == "steady"
+
+    # two short nights and an HRV dip
+    fake_band(ana.uid, fake_days(sleep_last=(300, 290), hrv_last=50))
+    d = ana.get("/api/dashboard")  # refreshes Ana's status
+    assert d.status_code == 200 and d.json()["overall"]["state"] != "steady"
+
+    view = ben.get(f"/api/groups/{gid}").json()
+    card = next(m for m in view["members"] if m["name"] == "Ana")
+    assert card["overall"]["state"] in ("off", "rough")
+    assert card["signals"] == []  # Ana shares only the overall word by default
+    body = json.dumps(view) + json.dumps(ben.get("/api/activity").json())
+    assert not any(t in body for t in ("evidence", "sleep_min", "hrv", "300", "290"))
+
+    # Ben was nudged to check in, and it's in his log
+    assert any(n["title"].startswith("Ana seems") for n in ben.get("/api/notifications").json()["items"])
+    assert any(a["kind"] == "member_status" for a in ben.get("/api/activity?kind=status").json())
+    # Ana's own log has the full detail
+    mine = ana.get("/api/activity?kind=status").json()
+    assert mine[0]["detail"]["notes"] and mine[0]["detail"]["baseline"]["sleep_min"]["value"]
+    assert len(ana.get("/api/status/history").json()) == 2
+    # Ana can see that Ben looked
+    assert any(a["kind"] == "viewed" and a["actor"] == "Ben" for a in ana.get("/api/activity?kind=views").json())
+
+
+def test_trend_sharing_shows_categories(mk, fake_band):
+    ana, ben = mk("Ana"), mk("Ben")
+    gid, _ = group_with(ana, ben)
+    ana.put(f"/api/groups/{gid}/sharing", json={"levels": {"sleep": "trend"}})
+    fake_band(ana.uid, fake_days(sleep_last=(300, 290)))
+    ana.get("/api/dashboard")
+    card = next(m for m in ben.get(f"/api/groups/{gid}").json()["members"] if m["name"] == "Ana")
+    assert any(s["category"] == "sleep" for s in card["signals"])
+    assert card["nudge_ideas"]
+
+
+def test_pause_hides_everything(mk, fake_band, monkeypatch):
+    monkeypatch.setenv("CARECIRCLE_DEMO", "0")
+    ana, ben = mk("Ana"), mk("Ben")
+    gid, _ = group_with(ana, ben)
+    fake_band(ana.uid, fake_days(sleep_last=(300, 290)))
+    ana.get("/api/dashboard")
+    assert ana.post("/me/pause", json={"hours": 2}).status_code == 200
+    card = next(m for m in ben.get(f"/api/groups/{gid}").json()["members"] if m["name"] == "Ana")
+    assert card["paused"] and "overall" not in card
+
+
+def test_nudge_flow(mk):
+    ana, ben, cal = mk("Ana"), mk("Ben"), mk("Cal")
+    gid, inv = group_with(ana, ben)
+    cal.post(f"/api/invites/{inv['code']}/accept")
+    assert ben.post(f"/api/groups/{gid}/nudges", json={"to_user": ben.uid, "body": "hi"}).status_code == 400
+    r = ben.post(f"/api/groups/{gid}/nudges", json={"to_user": ana.uid, "body": "Thinking of you"})
+    assert r.status_code == 201
+    assert ben.post(f"/api/groups/{gid}/nudges", json={"to_user": ana.uid, "body": "again"}).status_code == 429
+
+    assert ana.get("/api/notifications").json()["items"][0]["title"] == "Ben sent you a nudge"
+    assert ana.get("/api/activity?kind=nudges").json()[0]["kind"] == "nudge_received"
+    assert ben.get("/api/activity?kind=nudges").json()[0]["kind"] == "nudge_sent"
+    # Cal sees that Ben nudged Ana, not what it said
+    nudge = [m for m in cal.get(f"/api/groups/{gid}/messages").json() if m["kind"] == "nudge"][0]
+    assert nudge["body"] is None and nudge["to_name"] == "Ana"
+    assert [m for m in ana.get(f"/api/groups/{gid}/messages").json() if m["kind"] == "nudge"][0]["body"] == "Thinking of you"
+
+
+def test_chat_and_unread(mk):
+    ana, ben = mk("Ana"), mk("Ben")
+    gid, _ = group_with(ana, ben)
+    m1 = ben.post(f"/api/groups/{gid}/messages", json={"body": "Walk Saturday?"}).json()["id"]
+    assert next(g for g in ana.get("/api/groups").json())["unread"] == 1
+    msgs = ana.get(f"/api/groups/{gid}/messages").json()
+    assert msgs[-1]["body"] == "Walk Saturday?" and msgs[-1]["from_name"] == "Ben"
+    assert next(g for g in ana.get("/api/groups").json())["unread"] == 0
+    assert ana.get(f"/api/groups/{gid}/messages?after={m1}").json() == []
+    assert ben.post(f"/api/groups/{gid}/messages", json={"body": ""}).status_code == 422
+    n = ana.get("/api/notifications").json()
+    assert n["unread"] >= 1
+    ana.post("/api/notifications/read", json={})
+    assert ana.get("/api/notifications").json()["unread"] == 0
+
+
+def test_supporter_without_band_can_finish_setup(mk):
+    c = mk("Mom")
+    assert c.post("/api/onboarding/complete").json()["onboarded"]
+
+
+# ------------------------------------------------------------------ baseline
+def test_baseline_uses_profile_until_history_builds(mk):
+    ana = mk("Ana")
+    ana.put("/api/profile", json={"birth_date": "1950-01-01", "sex": "male", "medications": ["Metoprolol 25mg"]})
+    b = baseline.compute(ana.uid, TODAY, pd.DataFrame(columns=list(baseline.METRICS)))
+    assert b["sleep_min"]["value"] == 450 and b["sleep_min"]["source"] == "profile"   # 65+
+    assert b["steps"]["value"] == 6000
+    assert b["resting_hr"]["value"] == 54 and "medication" in b["resting_hr"]["why"]
+    assert b["resting_hrv"]["source"] == "learning"
+
+    frame = fake_days()
+    some = baseline.compute(ana.uid, TODAY, frame.tail(4))  # 3 prior days → blended
+    assert some["sleep_min"]["source"] == "blended" and 450 < some["sleep_min"]["value"] < 490
+    full = baseline.compute(ana.uid, TODAY, frame)            # 13 prior days → their own
+    assert full["sleep_min"]["source"] == "personal" and full["resting_hrv"]["value"] == 80
+
+
+def test_goals_set_expectations(mk):
+    ana = mk("Ana")
+    ana.put("/api/profile", json={"goal_sleep_min": 540, "goal_steps": 12000})
+    b = baseline.compute(ana.uid, TODAY, pd.DataFrame(columns=list(baseline.METRICS)))
+    assert b["sleep_min"]["value"] == 540 and b["steps"]["why"] == "your step goal"
+
+
+def test_history_accumulates(mk, fake_band):
+    ana = mk("Ana")
+    fake_band(ana.uid, fake_days().tail(5))
+    ana.get("/api/dashboard")
+    fake_band(ana.uid, fake_days().head(9))  # older days arrive later: both are kept
+    d = ana.get("/api/dashboard").json()
+    assert d["history_days"] == 14 and len(d["days"]) == 14
