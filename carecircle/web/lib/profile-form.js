@@ -102,7 +102,7 @@ export async function profileForm({ submitLabel = "Save", onSaved }) {
   let tzTouched = !!p.tz_manual;
   tzSel.addEventListener("change", () => { tzTouched = true; showNow(); });
   showNow();
-  const tzField = h("div.field", h("label", { for: "f-tz" }, "Your time zone"),
+  const tzField = h("div.field.tz-field", h("label", { for: "f-tz" }, "Your time zone"),
     h("div.tz-row", tzSel, h("button.btn.ghost", { type: "button", onclick: () => { tzSel.value = detected; tzTouched = true; showNow(); } }, "Use this device's")),
     h("span.hint", "People in your groups see your local time, and reminders follow it. "), tzNow);
 
