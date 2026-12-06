@@ -3,6 +3,7 @@ import { h, mount, icons, pendingInvite } from "../lib/ui.js";
 
 function hero() {
   return h("section.auth-hero",
+    h("p.brand.auth-brand", h("span", { html: icons.logo }), "Tethered"),
     h("h1", "Stay close to the people who keep you going."),
     h("p", "Tethered connects to your Sensor Bio band and shows you how you're sleeping, recovering and moving, in plain words. Share just as much as you want with friends and family, nudge each other when someone seems off, and keep in touch."),
     h("div.rings", { html: icons.heroArt }));

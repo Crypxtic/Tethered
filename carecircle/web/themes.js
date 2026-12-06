@@ -4,7 +4,8 @@
 // "Design" picker (hide the picker with ?picker=0). The choice is remembered per browser.
 // Once a direction is chosen, fold it into styles.css and delete this file.
 
-const ORIGINAL_LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="11" cy="16" r="7" fill="none" stroke="var(--accent)" stroke-width="3"/><circle cx="21" cy="16" r="7" fill="none" stroke="var(--series-1)" stroke-width="3"/></svg>`;
+// Brand mark: two interlocked rings (you and your people). Standalone files live in /static/brand/.
+const ORIGINAL_LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke-width="3"><path d="M17.757 9.797A7 7 0 1 1 14.730 12.888" stroke="var(--series-1)"/><path d="M14.243 22.203A7 7 0 1 1 17.270 19.112" stroke="var(--accent)"/></g></svg>`;
 
 export const THEMES = [
   {

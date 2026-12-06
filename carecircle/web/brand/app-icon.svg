@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Tethered">
+  <rect width="512" height="512" rx="112" fill="#1d1b18"/>
+  <g fill="none" stroke-width="3" transform="translate(48 48) scale(13)">
+    <path d="M17.757 9.797A7 7 0 1 1 14.730 12.888" stroke="#338ced"/>
+    <path d="M14.243 22.203A7 7 0 1 1 17.270 19.112" stroke="#e0754d"/>
+  </g>
+</svg>
