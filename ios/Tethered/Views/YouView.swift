@@ -32,9 +32,6 @@ struct YouView: View {
                     NavigationLink(value: Screen.health) {
                         navRow("Health information", me.hasProfile ? "Age, height, conditions, goals and emergency contact" : "Not filled in yet")
                     }
-                    NavigationLink(value: Screen.mobility) {
-                        navRow("Shoulder mobility check", "Measure how far each arm moves, using your phone")
-                    }
                 }
                 if me.isAdmin {
                     Section("Admin") {

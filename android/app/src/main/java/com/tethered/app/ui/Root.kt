@@ -117,12 +117,10 @@ fun MainTabs() {
                 YouScreen(
                     onHealth = { nav.navigate("health") },
                     onAdmin = { nav.navigate("admin") },
-                    onMobility = { nav.navigate("mobility") },
                 )
             }
             composable("health") { HealthProfileScreen(onBack = { nav.popBackStack() }) }
             composable("admin") { AdminScreen(onBack = { nav.popBackStack() }) }
-            composable("mobility") { MobilityScreen(onBack = { nav.popBackStack() }) }
         }
     }
 

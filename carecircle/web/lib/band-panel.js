@@ -76,38 +76,20 @@ export function bandPanel({ me, query, onChange }) {
           },
         }, "Ask an admin")));
   }
-  if (!link || link.provider === "demo") {
-    // recorded datasets: the original demo week plus any imported under data/private
-    const pick = h("select", { "aria-label": "Recorded data to use" });
-    const current = link?.external_id || "default";
-    const row = h("div.option",
+  if (!link) {
+    box.append(h("div.option",
       h("span.icon", { html: icons.play }),
       h("div",
-        h("h3", link ? "Recorded data" : "Try it with a demo band"),
-        h("p", link
-          ? "Which recorded band data your demo shows. Switching starts your history fresh."
-          : "No band handy? Use a real recorded week from a Sensor Bio band to look around. You can switch later."),
-        pick),
+        h("h3", "Try it with a demo band"),
+        h("p", "No band handy? Use a real recorded week from a Sensor Bio band to look around. You can switch later.")),
       h("button.btn.secondary.act", {
         onclick: async (e) => {
-          const dataset = pick.value || "default";
-          if (link && dataset === current) return toast("Already using that data");
           e.currentTarget.disabled = true;
-          try {
-            await api.post("/api/band/demo", { dataset });
-            toast(link ? "Switched recorded data" : "Demo band linked");
-            onChange?.();
-          } catch (ex) { toast(ex.message, "error"); e.currentTarget.disabled = false; }
+          await api.post("/api/band/demo");
+          toast("Demo band linked");
+          onChange?.();
         },
-      }, link ? "Switch" : "Use demo"));
-    pick.hidden = true;
-    box.append(row);
-    api.get("/api/band").then(({ datasets = [] }) => {
-      if (datasets.length < 2) { if (link) row.remove(); return; }
-      pick.replaceChildren(...datasets.map((d) => h("option", { value: d.name, selected: d.name === current },
-        d.days ? `${d.label} (${d.days} days)` : d.label)));
-      pick.hidden = false;
-    }).catch(() => { if (link) row.remove(); });
+      }, "Use demo")));
   }
   return box;
 }

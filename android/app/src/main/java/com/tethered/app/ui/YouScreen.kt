@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -61,7 +60,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun YouScreen(onHealth: () -> Unit, onAdmin: () -> Unit, onMobility: () -> Unit) {
+fun YouScreen(onHealth: () -> Unit, onAdmin: () -> Unit) {
     val app = LocalApp.current
     val band = LocalBand.current
     val scope = rememberCoroutineScope()
@@ -95,8 +94,6 @@ fun YouScreen(onHealth: () -> Unit, onAdmin: () -> Unit, onMobility: () -> Unit)
             }
             SectionCard("Health") {
                 NavRow("Health information", if (me.hasProfile) "Age, height, conditions, goals and emergency contact" else "Not filled in yet", onHealth)
-                HorizontalDivider()
-                NavRow("Shoulder mobility check", "Measure how far each arm moves, using your phone", onMobility)
             }
             if (me.isAdmin) {
                 SectionCard("Admin") {

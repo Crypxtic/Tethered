@@ -26,7 +26,7 @@ NUDGE_COOLDOWN_HOURS = 4
 BEDTIME_COOLDOWN_HOURS = 12   # one goodnight nudge per person per evening
 VIEW_AUDIT_MINUTES = 60
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
-Category = Literal["overall", "sleep", "recovery", "activity", "stress", "presence", "mobility"]
+Category = Literal["overall", "sleep", "recovery", "activity", "stress", "presence"]
 Level = Literal["off", "summary", "trend"]
 
 

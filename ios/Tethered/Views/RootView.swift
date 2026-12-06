@@ -22,8 +22,6 @@ struct RootView: View {
 
 struct MainTabs: View {
     @Environment(AppModel.self) private var app
-    @EnvironmentObject private var band: BandManager
-    @Environment(\.scenePhase) private var scenePhase
     @State private var unread = 0
 
     var body: some View {
@@ -60,10 +58,6 @@ struct MainTabs: View {
             }
         }
         .task { await pollNotifications() }
-        // Pass the website's buzzes on to the band while the app is open and the band connected.
-        .task(id: scenePhase == .active && band.connected) {
-            if scenePhase == .active && band.connected { await band.relayBuzzes(api: app.api) }
-        }
     }
 
     @ViewBuilder
@@ -72,7 +66,6 @@ struct MainTabs: View {
         case .allDays: AllDaysView()
         case .health: HealthProfileView()
         case .admin: AdminView()
-        case .mobility: MobilityView()
         }
     }
 

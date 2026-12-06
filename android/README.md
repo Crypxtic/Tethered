@@ -45,30 +45,10 @@ Without it, links still work through the `/join/CODE` page, which hands off to `
 | **Groups** | Groups, group page: people, chat, nudges (general and bedtime), invites (share, copy, revoke), what I share, pause sharing for 24 h, leave; join by code or link |
 | **Band** | Band setup: Sensor Bio sign-in (Custom Tab, hands back via `tethered://band/callback`), ask your organization, demo band, relink, unlink; pairing this phone with the band over Bluetooth, sync, find my band, live heart rate |
 | **Activity** | Notifications (tap to open, mark read) and history by day with filters and "Why?" for status changes |
-| **You** | Reminders, health information, shoulder mobility check, organization bands (admins), sign out |
+| **You** | Reminders, health information, organization bands (admins), sign out |
 
 Sign-up has the same three-step setup as the website (band, health info, done). An invite
 opened before signing in is kept through sign-up and offered at the end.
-
-### Shoulder mobility check
-
-The same lying shoulder rotation as the website: lie on your back, upper arm out to the side, elbow
-bent 90° with the forearm pointing up, phone held in that hand. The phone's accelerometer (~50 Hz)
-waits for 3 s of stillness to zero, then each rotation (toward the legs, then toward the head) ends
-when you've held still for 3 s at the far end. Spoken instructions are optional. The server does the
-maths (`/api/mobility/*`).
-
-### Buzzing the band
-
-At each cue (start saved, rotation held, routine done) the app vibrates the phone and, if a band is
-connected, runs its motor with the SDK's `hapticMotor` (`BandManager.buzz`). The band's motor only
-takes whole seconds, and the SDK doesn't document the intensity range: tune `BUZZ_INTENSITY` in
-`BandManager.kt` if it's too strong.
-
-The website's mobility check can't reach the band, so it queues buzzes on the server. While the app
-is open, signed in and connected to a band, it collects them from `/api/band/commands` and passes
-them to the band: every second while a check is running, every 5 seconds otherwise. Buzzing needs a
-real phone and band; the emulator has no Bluetooth.
 
 ## Code map
 
@@ -101,8 +81,8 @@ fails if the app and the API drift apart.
 ### Refreshing the test fixtures
 
 They were produced by running the FastAPI app in-process with two demo-band accounts: sign up,
-link the demo band, make a group, invite, chat, nudge, pause, save a health profile, and run a
-simulated mobility check (`mobility_algo.simulate`), saving each response. Repeat that whenever
+link the demo band, make a group, invite, chat, nudge, pause and save a health profile, saving
+each response. Repeat that whenever
 the API changes shape.
 
 ## Things to check on the first build

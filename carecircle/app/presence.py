@@ -23,7 +23,7 @@ import pandas as pd
 from . import db, sensorbio
 from . import signals as S
 from .config import TZ
-from .data import recorded
+from .data import RealSource
 
 BUCKET_MS = 5 * 60_000            # API windows are rounded so responses cache for a few minutes
 ACTIVE_WITHIN_MIN = 15            # a workout that ended this recently still counts as "now"
@@ -32,11 +32,6 @@ MOVING_WITHIN_MIN = 30
 OFFLINE_AFTER_H = 3
 DEFAULT_BED_HOUR = 23.0           # 11 pm, until we've seen a few of their nights
 BEDTIME_WINDOW = (-30, 180)       # minutes around usual bedtime when a bedtime nudge makes sense
-
-
-def demo_source(user_id: int):
-    link = db.q1("SELECT external_id FROM band_links WHERE user_id=? AND provider='demo'", user_id)
-    return recorded(link and link["external_id"])
 
 
 def user_tz(user_id: int) -> ZoneInfo:
@@ -177,7 +172,7 @@ def _live(user_id: int, now: datetime) -> dict:
 
 # ------------------------------------------------------------------ demo
 def _demo(user_id: int, now: datetime) -> dict:
-    m = demo_source(user_id).minutes()
+    m = RealSource().minutes()
     last = m.index.max()
     local = now.astimezone(user_tz(user_id))
     t = pd.Timestamp(f"{last.date()} {local.strftime('%H:%M')}", tz=TZ)

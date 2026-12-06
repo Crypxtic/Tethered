@@ -94,8 +94,6 @@ def _save_tokens(user_id: int, tok: dict) -> None:
 
 def link_with_code(user_id: int, code: str) -> dict:
     tok = _token_request({"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri()})
-    from .health import drop_history_if_new_source  # late: health imports this module
-    drop_history_if_new_source(user_id, "sensorbio", check_id=False)
     db.ex("""INSERT INTO band_links (user_id, provider, linked_at) VALUES (?, 'sensorbio', ?)
              ON CONFLICT(user_id) DO UPDATE SET provider='sensorbio', linked_at=excluded.linked_at,
              external_id=NULL, last_synced_at=NULL""", user_id, iso(utcnow()))

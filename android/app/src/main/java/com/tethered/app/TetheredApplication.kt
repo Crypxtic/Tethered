@@ -14,7 +14,7 @@ class TetheredApplication : Application() {
         // Sensor Bio SDK first (docs: initialize once at the top of Application.onCreate).
         BandManager.initializeSdk(this)
         app = AppModel(this)
-        band = BandManager(app, this)
+        band = BandManager(app)
         app.bootstrap()
     }
 }

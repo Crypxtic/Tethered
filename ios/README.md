@@ -4,7 +4,7 @@ The iPhone version of the Tethered app. It has the same screens, features and wo
 Android app in `../android`, and talks to the same server in `../carecircle`. Together the two
 apps replace the website.
 
-SwiftUI, Swift Charts, CoreMotion, and the **Sensor Bio iOS SDK 4.3.1**. iOS 18+, Xcode 16.3+
+SwiftUI, Swift Charts and the **Sensor Bio iOS SDK 4.3.1**. iOS 18+, Xcode 16.3+
 (the SDK's requirements).
 
 ## Build and run (needs a Mac)
@@ -41,7 +41,7 @@ Plain `http` is allowed only for local addresses (`NSAllowsLocalNetworking`); us
 | (group) | People, chat, nudges and bedtime nudges, invites (share, copy, revoke), what I share, pause 24 h, leave | `GroupDetailView.swift` | `GroupDetailScreen.kt` |
 | **Band** | Sensor Bio sign-in, organization request, demo band, relink, unlink; pair the band over Bluetooth, sync, find my band, live heart rate, forget band | `BandView.swift` | `BandScreen.kt` |
 | **Activity** | Notifications (tap to open, mark read); history by day with filters and "Why?" | `ActivityView.swift` | `ActivityScreen.kt` |
-| **You** | Reminders, health information, shoulder mobility check, organization bands (admins), sign out | `YouView.swift`, `HealthProfileView.swift`, `MobilityView.swift`, `AdminView.swift` | `YouScreen.kt`, `MobilityScreen.kt`, `AdminScreen.kt` |
+| **You** | Reminders, health information, organization bands (admins), sign out | `YouView.swift`, `HealthProfileView.swift`, `AdminView.swift` | `YouScreen.kt`, `AdminScreen.kt` |
 
 Sign-up has the same setup steps (band → health info → all set), and an invite opened before
 signing in is kept through sign-up.
@@ -51,11 +51,6 @@ Platform differences, by design:
   a Chrome Custom Tab. Both come back through `tethered://band/callback`.
 - The iOS SDK syncs by itself whenever the band connects and has no sync call, so **Sync now**
   reconnects to start one.
-- The mobility check reads acceleration in g on iPhone and m/s² on Android; the server only
-  compares directions, so results match.
-- Buzzes work the same as on Android (`BandManager.buzz` and `relayBuzzes`, see the Android README).
-  The phone buzzes with the system vibration, and the relay runs only while the app is in the
-  foreground, since iOS stops apps polling in the background.
 
 ## Invite links
 

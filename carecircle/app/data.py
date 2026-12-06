@@ -9,8 +9,6 @@ means writing one more class.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import json
-import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -20,7 +18,7 @@ import pandas as pd
 from .config import DERIVED_DIR, TZ
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=1)
 def _load(derived: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     d = Path(derived)
     minutes = pd.read_csv(d / "minutes.csv")
@@ -151,43 +149,13 @@ class SyntheticSource(DataSource):
         return self._cache["d"]
 
 
-# ------------------------------------------------------------------ recorded datasets
-# data/derived is the original demo week; data/private/<alias>/derived holds others'
-# imported exports (pipeline/import_raw.py), git-ignored and known only by alias.
-PRIVATE_DIR = DERIVED_DIR.parent / "private"
-_ALIAS = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
-
-
-def dataset_dir(name: str | None) -> Path:
-    if not name or name == "default":
-        return DERIVED_DIR
-    if not _ALIAS.fullmatch(name) or not (PRIVATE_DIR / name / "derived" / "daily.csv").exists():
-        raise ValueError(f"unknown dataset {name!r}")
-    return PRIVATE_DIR / name / "derived"
-
-
-def datasets() -> list[dict]:
-    out = [{"name": "default", "label": "Recorded demo week", "days": None}]
-    if PRIVATE_DIR.exists():
-        for d in sorted(PRIVATE_DIR.iterdir()):
-            meta = d / "derived" / "meta.json"
-            if _ALIAS.fullmatch(d.name) and (d / "derived" / "daily.csv").exists():
-                info = json.loads(meta.read_text()) if meta.exists() else {}
-                out.append({"name": d.name, "label": f"Recorded data: {d.name}", "days": info.get("days")})
-    return out
-
-
-def recorded(name: str | None = None) -> "RealSource":
-    return RealSource(derived=str(dataset_dir(name)))
-
-
 def source_from_spec(spec: dict | None) -> DataSource | None:
     """Users store a small JSON spec saying where their data comes from."""
     if not spec:
         return None
     kind = spec.get("kind")
     if kind == "real":
-        return recorded(spec.get("dataset"))
+        return RealSource()
     if kind == "synthetic":
         params = {k: v for k, v in spec.items() if k != "kind"}
         return _synthetic_cached(tuple(sorted(params.items())))

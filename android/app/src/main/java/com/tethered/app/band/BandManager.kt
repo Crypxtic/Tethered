@@ -1,13 +1,7 @@
 package com.tethered.app.band
 
 import android.content.Context
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
-import androidx.compose.runtime.snapshotFlow
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,19 +16,10 @@ import com.sensorbio.sensorbiosdk.datatypes.SB_SDKCredentials
 import com.sensorbio.sensorbiosdk.SensorBioSDK
 import com.tethered.app.AppModel
 import com.tethered.app.BuildConfig
-import com.tethered.app.Phase
 import com.tethered.app.data.ApiException
-import com.tethered.app.data.BandBuzz
-import com.tethered.app.data.BandCommands
 import com.tethered.app.data.SdkToken
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -61,9 +46,7 @@ data class HrSample(val atMillis: Long, val bpm: Int)
  * device state, sync progress and the live heart-rate stream. SensorBioSDK is a singleton object
  * whose state is StateFlows; this class mirrors what the UI needs into Compose state.
  */
-class BandManager(private val app: AppModel, context: Context) {
-    private val vibrator: Vibrator? = (context.getSystemService(VibratorManager::class.java))?.defaultVibrator
-
+class BandManager(private val app: AppModel) {
     // account
     var isSignedIn by mutableStateOf(false); private set
     var isRegistering by mutableStateOf(false); private set
@@ -114,70 +97,6 @@ class BandManager(private val app: AppModel, context: Context) {
         // Docs: the SDK never signs out on its own; on these, sign out and clear its prefs.
         SensorBioSDK.reauthenticationRequired.into { scope.launch { signOut(); lastError = "Your Sensor Bio sign-in ended. Connect again." } }
         SensorBioSDK.subscriptionLost.into { scope.launch { signOut(); lastError = "Your Sensor Bio subscription ended." } }
-
-        // Pass the website's buzzes on to the band while the app is open, signed in and connected.
-        val foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) }
-        scope.launch {
-            combine(snapshotFlow { app.phase == Phase.READY }, SensorBioSDK.connected, foreground) { ready, linked, open -> ready && linked && open }
-                .distinctUntilChanged()
-                .collectLatest { on -> if (on) relayBuzzes() }
-        }
-    }
-
-    // ------------------------------------------------------------------ buzzes
-
-    /**
-     * A mobility-check cue: buzzes the band if it's connected, and the phone too (it's in the
-     * person's hand during the app's own check). [pattern] is zeroed | hold_done | complete.
-     */
-    fun buzz(pattern: String) {
-        val cue = Buzz.of(pattern)
-        vibratePhone(cue.phoneMs)
-        app.scope.launch { buzzBand(cue.band) }
-    }
-
-    /** Runs the band's motor. False if no band is connected or the command failed. */
-    suspend fun buzzBand(buzz: BandBuzz): Boolean {
-        if (!connected) return false
-        return try {
-            SdkFields.haptic(pulse = buzz.pulse, seconds = buzz.seconds)
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("Tethered", "Band buzz failed: ${e.message}")
-            false
-        }
-    }
-
-    private fun vibratePhone(ms: List<Long>) {
-        val v = vibrator ?: return
-        if (ms.isEmpty() || !v.hasVibrator()) return
-        v.vibrate(VibrationEffect.createWaveform((listOf(0L) + ms).toLongArray(), -1))
-    }
-
-    /**
-     * The website's mobility check can't reach the band, so it queues buzzes on our server; this
-     * collects them and runs the band's motor. The server says how soon to ask again: every second
-     * while a check is running, every few seconds otherwise.
-     */
-    private suspend fun relayBuzzes() {
-        while (true) {
-            var wait = IDLE_POLL_MS
-            try {
-                val got = app.api.get<BandCommands>("/api/band/commands")
-                for ((i, c) in got.commands.withIndex()) {
-                    if (i > 0) delay(c.band.seconds * 1000L + 300)      // let the last one finish
-                    buzzBand(c.band)
-                }
-                wait = got.pollMs.coerceIn(500, 30_000)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // offline or signed out for a moment: try again later
-            }
-            delay(wait)
-        }
     }
 
     // ------------------------------------------------------------------ sign-in
@@ -284,7 +203,6 @@ class BandManager(private val app: AppModel, context: Context) {
 
     companion object {
         private const val MAX_SAMPLES = 120
-        private const val IDLE_POLL_MS = 5_000L
 
         /** Docs: once, at the top of Application.onCreate; the environment is chosen before initialize. */
         fun initializeSdk(context: Context) {
@@ -319,23 +237,4 @@ internal object SdkFields {
     fun hrvMs(sample: com.sensorbio.sensorbiosdk.datatypes.SB_HrvSample): Int? = sample.rmssdMs
     suspend fun blinkGreen(seconds: Int) = SensorBioSDK.userLED(red = false, green = true, blue = false, blink = true, seconds = seconds)
     fun pairedMac(): String? = SensorBioSDK.pairedDevice.value?.macAddress
-
-    /**
-     * hapticMotor(pulse, intensity, seconds). The 4.3.1 docs don't give the intensity range; it's
-     * sent to the band as one byte. Turn BUZZ_INTENSITY down if the buzz is too strong.
-     */
-    suspend fun haptic(pulse: Boolean, seconds: Int) =
-        SensorBioSDK.hapticMotor(pulse = pulse, intensity = BUZZ_INTENSITY, seconds = seconds.coerceIn(1, 10))
-    private const val BUZZ_INTENSITY = 100
-}
-
-/** The mobility check's cues, the same as the website's (server: app/band_haptics.py). */
-internal data class Buzz(val phoneMs: List<Long>, val band: BandBuzz) {
-    companion object {
-        fun of(pattern: String) = when (pattern) {
-            "zeroed" -> Buzz(listOf(150), BandBuzz(pulse = false, seconds = 1))
-            "hold_done" -> Buzz(listOf(300), BandBuzz(pulse = false, seconds = 1))
-            else -> Buzz(listOf(400, 150, 400, 150, 400), BandBuzz(pulse = true, seconds = 2))   // complete
-        }
-    }
 }

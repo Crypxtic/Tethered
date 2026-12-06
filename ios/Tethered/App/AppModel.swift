@@ -4,7 +4,7 @@ import Observation
 enum AppTab: Hashable { case today, groups, band, activity, you }
 
 /// Screens pushed inside the Today and You tabs.
-enum Screen: Hashable { case allDays, health, admin, mobility }
+enum Screen: Hashable { case allDays, health, admin }
 
 /// App-wide state: which server we talk to, who is signed in, and where the app is showing.
 @MainActor

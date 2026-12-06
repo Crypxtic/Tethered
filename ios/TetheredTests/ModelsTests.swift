@@ -93,33 +93,10 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(p.goalSleepMin, 480)
     }
 
-    func testMobility() throws {
-        let start = try decode(MobilitySession.self, "mobility_start")
-        XCTAssertEqual(start.steps?.map(\.movement), ["internal_rotation", "external_rotation"])
-        XCTAssertEqual(start.timing?.setupS, 3)
-        XCTAssertEqual(start.timing?.maxMoveS, 20)
-        XCTAssertEqual(start.timing?.zeroS, 3)
-        XCTAssertFalse(try XCTUnwrap(start.exercise).zero.isEmpty)
-        XCTAssertTrue((start.steps ?? []).allSatisfy { !$0.instruction.isEmpty })     // "do" in the JSON
-        let done = try decode(MobilitySession.self, "mobility_done")
-        XCTAssertEqual(done.status, "done")
-        XCTAssertNotNil(done.summary)
-        XCTAssertTrue((done.results ?? []).contains { $0.movement == "external_rotation" && $0.angle != nil })
-        XCTAssertEqual(try decode([MobilitySession].self, "mobility_history").count, 1)
-    }
-
-    func testBandCommands() throws {
-        let got = try decode(BandCommands.self, "band_commands")
-        XCTAssertEqual(got.pollMs, 1000)                                  // a check is running: poll every second
-        XCTAssertEqual(got.commands.map(\.pattern), ["hold_done"])
-        XCTAssertEqual(got.commands.first?.band, BandBuzz(pulse: false, seconds: 1))
-    }
-
     func testRequestBodiesAreSnakeCase() throws {
         XCTAssertEqual(try encode(NudgeBody(toUser: 2, body: "hey", kind: "bedtime")), #"{"body":"hey","kind":"bedtime","to_user":2}"#)
         XCTAssertEqual(try encode(ReadBody(ids: nil)), "{}")                                // nil = mark all read
         XCTAssertEqual(try encode(SettingsUpdate(moveReminder: true)), #"{"move_reminder":true}"#)
-        XCTAssertEqual(try encode(MobilityStep(movement: "flexion", start: 0, end: 1500)), #"{"end":1500,"movement":"flexion","start":0}"#)
     }
 
     func testOrgUserIdsMayBeNumbersOrStrings() throws {
