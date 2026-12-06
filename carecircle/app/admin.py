@@ -67,6 +67,8 @@ def link(body: LinkIn, admin=Depends(admin_user)):
                   body.external_id, body.user_id)
     if taken:
         raise HTTPException(409, "That band is already linked to someone else.")
+    from .health import drop_history_if_new_source
+    drop_history_if_new_source(body.user_id, "sensorbio", body.external_id)
     db.ex("""INSERT INTO band_links (user_id, provider, linked_at, external_id, auth_mode, status)
              VALUES (?, 'sensorbio', ?, ?, 'org', 'ok')
              ON CONFLICT(user_id) DO UPDATE SET provider='sensorbio', linked_at=excluded.linked_at,

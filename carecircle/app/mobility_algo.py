@@ -176,9 +176,11 @@ def _start_pose(an: dict) -> np.ndarray:
     """Reference for a rotation: the first still stretch in the first 40% of the step."""
     t = an["t"]
     cutoff = t[0] + 0.4 * (t[-1] - t[0])
+    n = max(2, round(an["fs"] * 1.0))
     for a, b in _runs(an["still"]):
         if t[a] <= cutoff and t[b - 1] - t[a] >= 0.5:
-            return _unit(an["u"][a:b].mean(axis=0))
+            # only the first second: a slow move can look "still" and would drag the start along
+            return _unit(an["u"][a:min(b, a + n)].mean(axis=0))
     raise MeasureError("Couldn't find the start position. Hold it still for a second before moving.")
 
 
@@ -190,13 +192,20 @@ def measure(movement: str, s: Samples, reference: list[float], gravity: float | 
     ref = _start_pose(an) if movement not in ELEVATION else _unit(np.asarray(reference, dtype=float))
     angles = np.degrees(np.arccos(np.clip(an["u"] @ ref, -1, 1)))
 
+    # A slow movement also looks "still" to an accelerometer, so a still stretch can include
+    # the way up and down. Within each one, take the best 0.8 s window: the hold.
+    n = max(2, round(an["fs"] * MIN_HOLD_S))
     best = None
     for a, b in _runs(an["still"] & (angles >= MIN_ANGLE)):
-        if an["t"][b - 1] - an["t"][a] < MIN_HOLD_S:
+        if b - a < n:
             continue
-        ang = float(np.median(angles[a:b]))
+        win = np.lib.stride_tricks.sliding_window_view(angles[a:b], n)
+        med = np.median(win, axis=1)
+        i = int(np.argmax(med))
+        ang = float(med[i])
         if best is None or ang > best[0]:
-            best = (ang, _unit(an["u"][a:b].mean(axis=0)), an["t"][b - 1] - an["t"][a])
+            near = np.abs(angles[a:b] - ang) <= 3          # how long they stayed at that position
+            best = (ang, _unit(an["u"][a + i:a + i + n].mean(axis=0)), float(near.sum() / an["fs"]))
     if best is None:
         raise MeasureError("Couldn't find a held end position. Hold at your furthest point for 2 seconds.")
     angle, u, held = best
@@ -277,8 +286,13 @@ def summarise(results: list[dict]) -> dict:
     if not measured:
         return {"status": "incomplete", "text": "Nothing could be measured. Try again, holding each end position."}
     worst = max(measured, key=lambda r: ["normal", "slightly_under", "under"].index(r["status"]))
-    below = [r["label"] for r in measured if r["status"] != "normal"]
-    text = SUMMARY[worst["status"]] if not below else f"{SUMMARY[worst['status']]}: {', '.join(below)}"
+    under = [r["label"] for r in measured if r["status"] == "under"]
+    slight = [r["label"] for r in measured if r["status"] == "slightly_under"]
+    if not under and not slight:
+        text = SUMMARY["normal"]
+    else:
+        parts = ([f"Under the normal range for {', '.join(under)}"] if under else []) +                 ([f"{'a' if under else 'A'} little under for {', '.join(slight)}"] if slight else [])
+        text = "; ".join(parts)
     if len(measured) < len(results):
         text += f" ({len(results) - len(measured)} movement{'s' if len(results) - len(measured) > 1 else ''} couldn't be measured)"
     return {"status": worst["status"], "text": text}
@@ -293,7 +307,7 @@ def _rot(axis: np.ndarray, deg: float) -> np.ndarray:
 
 
 def simulate(angles: dict[str, float], rate: float = 50.0, noise: float = 0.01, g: float = 9.81,
-             seed: int = 1) -> tuple[dict, dict, list[dict]]:
+             seed: int = 1, shake: float = 0.12) -> tuple[dict, dict, list[dict]]:
     """Fake readings for a sensor on the wrist: (zero payload, capture payload, steps).
 
     Sensor frame: x along the forearm toward the hand, y toward the thumb, z out of
@@ -313,8 +327,8 @@ def simulate(angles: dict[str, float], rate: float = 50.0, noise: float = 0.01, 
             n = max(1, int(dur * rate))
             for k in range(n):
                 ang = a0 + (a1 - a0) * k / n
-                shake = 0.0 if a0 == a1 else 0.12
-                vs.append(_rot(axis, ang) @ base * g + rng.normal(0, noise * g + shake * g, 3))
+                jolt = 0.0 if a0 == a1 else shake
+                vs.append(_rot(axis, ang) @ base * g + rng.normal(0, noise * g + jolt * g, 3))
                 ts.append(t)
                 t += 1 / rate
         return ts, vs

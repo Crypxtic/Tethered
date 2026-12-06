@@ -1,3 +1,6 @@
 data/*.db
 __pycache__/
 .pytest_cache/
+
+# other people's exports: never committed
+data/private/

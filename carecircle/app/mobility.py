@@ -8,8 +8,14 @@ Flow (the website drives it; see web/pages/mobility.js):
                                               started/ended → angles, positions, verdicts
   GET  /api/mobility/sessions[/{id}]          history
 
-The band can't be told to zero itself over the REST API (there's no device command
-endpoint), so zeroing is done here, in software: the readings at rest become the
+With the band (CARECIRCLE_BAND_MOBILITY=1), nothing streams live: the Sensor Bio SDK
+has no live accelerometer stream and no zero command. Instead the band records,
+the website times the steps (POST .../markers, wall-clock ms), and the phone app
+uploads the band's recorded `imu` CSV afterwards (POST /api/mobility/band-upload/{code},
+from SDK getDevicePackets). The server cuts the recording at the marked times.
+
+The band can't be told to zero itself (neither the REST API nor the SDK has such a
+command), so zeroing is done here, in software: the readings at rest become the
 reference every later reading is measured against. Raw readings are kept (gzip)
 so results can be recomputed if the algorithm improves.
 """
@@ -22,8 +28,16 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
+import csv
+import io
+import re
+import secrets
+from datetime import datetime, timedelta
+
 from . import activity, db, events
+from . import config as cfg
 from . import mobility_algo as algo
+from . import mobility_progress as progress
 from .auth import current_user, iso, utcnow
 
 router = APIRouter(prefix="/api/mobility", tags=["mobility"])
@@ -101,23 +115,30 @@ def _view(s: dict) -> dict:
     return {"id": s["id"], "created_at": s["created_at"], "side": s["side"], "source": s["source"],
             "status": s["status"], "zeroed_at": s["zeroed_at"], "completed_at": s["completed_at"],
             "calibration": db.jload(s["calibration"]), "results": db.jload(s["results"]),
-            "summary": db.jload(s["summary"])}
+            "summary": db.jload(s["summary"]),
+            "upload_code": s["upload_token"] if s["status"] in ("recording", "awaiting_band") else None}
 
 
 @router.get("/protocol")
 def protocol(user=Depends(current_user)):
     return {"steps": PROTOCOL, "timing": TIMING, "norms": algo.NORMS,
-            "band_streaming": False}   # flips when the SDK bridge exists
+            "band_streaming": False,          # the SDK has no live accelerometer stream
+            "band_recorded": cfg.BAND_MOBILITY}
 
 
 @router.post("/sessions", status_code=201)
 def start(body: SessionIn, user=Depends(current_user)):
+    token = None
     if body.source == "band":
-        raise HTTPException(501, "Reading the band's accelerometer live needs the Sensor Bio mobile SDK, "
-                                 "which isn't connected yet. Use your phone's motion sensor for now.")
-    sid = db.ex("INSERT INTO mobility_sessions (user_id, created_at, side, source) VALUES (?,?,?,?)",
-                user["id"], iso(utcnow()), body.side, body.source)
-    return {**_view(db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid)), "protocol": PROTOCOL, "timing": TIMING}
+        if not cfg.BAND_MOBILITY:
+            raise HTTPException(501, "Checks with the band need the Tethered phone app (with the Sensor Bio SDK) "
+                                     "to upload its recording. Use your phone's motion sensor for now.")
+        token = "-".join(secrets.token_hex(2).upper() for _ in range(3))
+    sid = db.ex("""INSERT INTO mobility_sessions (user_id, created_at, side, source, status, upload_token)
+                   VALUES (?,?,?,?,?,?)""", user["id"], iso(utcnow()), body.side, body.source,
+                "recording" if token else "started", token)
+    return {**_view(db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid)), "protocol": PROTOCOL, "timing": TIMING,
+            "upload_code": token}
 
 
 @router.post("/sessions/{sid}/zero")
@@ -163,12 +184,8 @@ def run(sid: int) -> dict:
     return {"results": results, "summary": summary}
 
 
-@router.post("/sessions/{sid}/readings")
-def exercise(sid: int, body: ExerciseIn, user=Depends(current_user)):
-    s = _session(sid, user)
-    if s["status"] not in ("zeroed", "done", "failed"):
-        raise HTTPException(409, "Zero the sensor first.")
-    _store(sid, "exercise", body.readings, [st.model_dump() for st in body.steps])
+def _complete(sid: int, user_id: int) -> dict:
+    s = db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid)
     try:
         out = run(sid)
     except algo.MeasureError as e:
@@ -178,15 +195,128 @@ def exercise(sid: int, body: ExerciseIn, user=Depends(current_user)):
     db.ex("UPDATE mobility_sessions SET status=?, completed_at=?, results=?, summary=? WHERE id=?",
           status, iso(utcnow()), db.jdump(out["results"]), db.jdump(out["summary"]), sid)
     if status == "done":
+        s = db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid)
+        prog = progress.compare(user_id, s)
+        out["summary"]["progress"] = prog
+        db.ex("UPDATE mobility_sessions SET summary=? WHERE id=?", db.jdump(out["summary"]), sid)
         practice = " (practice run)" if s["source"] == "practice" else ""
-        activity.log(user["id"], "mobility", f"{s['side'].title()} shoulder check{practice}: {out['summary']['text']}",
-                     actor=user["id"], subject=user["id"], detail={"session_id": sid, "status": out["summary"]["status"]})
-        events.emit("mobility.completed", user_id=user["id"], session_id=sid)
+        activity.log(user_id, "mobility", f"{s['side'].title()} shoulder check{practice}: {out['summary']['text']}",
+                     actor=user_id, subject=user_id,
+                     detail={"session_id": sid, "status": out["summary"]["status"], "score": prog.get("score"),
+                             "progress": prog.get("text")})
+        progress.tell_groups(user_id, s, prog)
+        events.emit("mobility.completed", user_id=user_id, session_id=sid)
     return _view(db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid))
 
 
+@router.post("/sessions/{sid}/readings")
+def exercise(sid: int, body: ExerciseIn, user=Depends(current_user)):
+    s = _session(sid, user)
+    if s["source"] == "band":
+        raise HTTPException(409, "Band checks get their readings from the phone app.")
+    if s["status"] not in ("zeroed", "done", "failed"):
+        raise HTTPException(409, "Zero the sensor first.")
+    _store(sid, "exercise", body.readings, [st.model_dump() for st in body.steps])
+    return _complete(sid, user["id"])
+
+
+# ------------------------------------------------------------------ band: record now, upload after
+class Window(BaseModel):
+    start: float     # epoch ms
+    end: float
+
+
+class MarkersIn(BaseModel):
+    zero: Window
+    steps: list[Step] = Field(..., min_length=1, max_length=10)
+
+
+@router.post("/sessions/{sid}/markers")
+def markers(sid: int, body: MarkersIn, user=Depends(current_user)):
+    """The website says when the zero and each move happened (wall clock, ms)."""
+    s = _session(sid, user)
+    if s["source"] != "band" or s["status"] not in ("recording", "awaiting_band"):
+        raise HTTPException(409, "This check isn't waiting for band times.")
+    db.ex("UPDATE mobility_sessions SET status='awaiting_band', markers=? WHERE id=?",
+          db.jdump(body.model_dump()), sid)
+    return _view(db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid))
+
+
+AXES = [re.compile(rf"(^|[^a-z]){a}(_?\(.*\))?$|^(acc|accel|a)_?{a}") for a in "xyz"]
+
+
+def parse_imu_csv(text: str) -> dict:
+    """The SDK's `imu` CSV → readings {t (epoch ms), x, y, z}. First column is ts(ns);
+    the docs don't name the other columns, so take x/y/z-named ones, else the next three."""
+    rows = list(csv.reader(io.StringIO(text.strip())))
+    if len(rows) < 6:
+        raise algo.MeasureError("The band recording is empty.")
+    head = [h.strip().lower() for h in rows[0]]
+    idx = []
+    for pat in AXES:
+        hit = next((i for i, h in enumerate(head) if i > 0 and pat.search(h)), None)
+        idx.append(hit)
+    if None in idx or len(set(idx)) < 3:
+        idx = [1, 2, 3]
+    t, x, y, z = [], [], [], []
+    for r in rows[1:]:
+        try:
+            ts = float(r[0])
+            vals = [float(r[i]) for i in idx]
+        except (ValueError, IndexError):
+            continue
+        # ts is documented as nanoseconds; accept µs / ms / s too
+        ms = ts / 1e6 if ts > 1e17 else ts / 1e3 if ts > 1e14 else ts if ts > 1e11 else ts * 1e3
+        t.append(ms); x.append(vals[0]); y.append(vals[1]); z.append(vals[2])
+    if len(t) < 6:
+        raise algo.MeasureError("Couldn't read accelerometer columns from the band recording.")
+    return {"t": t, "x": x, "y": y, "z": z}
+
+
+def _slice(r: dict, start: float, end: float) -> Readings:
+    keep = [i for i, t in enumerate(r["t"]) if start <= t <= end]
+    return Readings(**{k: [r[k][i] for i in keep] for k in ("t", "x", "y", "z")})
+
+
+class BandUploadIn(BaseModel):
+    csv: str = Field(..., max_length=20_000_000)
+    stream: Literal["imu"] = "imu"
+
+
+@router.post("/band-upload/{code}")
+def band_upload(code: str, body: BandUploadIn):
+    """Called by the phone app (no browser cookie): the upload code is the key, one
+    check only, valid 24 h, and only after the website has sent the step times."""
+    s = db.q1("SELECT * FROM mobility_sessions WHERE upload_token=?", code.strip().upper())
+    if not s or s["status"] not in ("recording", "awaiting_band"):
+        raise HTTPException(404, "Unknown or used upload code.")
+    if datetime.fromisoformat(s["created_at"]) < utcnow() - timedelta(hours=24):
+        raise HTTPException(410, "That upload code has expired. Start a new check.")
+    if s["status"] != "awaiting_band":
+        raise HTTPException(409, "Finish the exercise on the website first.")
+    m = db.jload(s["markers"])
+    try:
+        rec = parse_imu_csv(body.csv)
+        zero_r = _slice(rec, m["zero"]["start"], m["zero"]["end"])
+        cal = algo.calibrate(algo.Samples.from_payload(zero_r.model_dump()))
+    except algo.MeasureError as e:
+        raise HTTPException(422, f"{e} (Does the recording cover the time of the check?)")
+    first, last = m["steps"][0]["start"], m["steps"][-1]["end"]
+    _store(s["id"], "zero", zero_r)
+    _store(s["id"], "exercise", _slice(rec, first, last), m["steps"])
+    db.ex("UPDATE mobility_sessions SET zeroed_at=?, calibration=?, upload_token=NULL WHERE id=?",
+          iso(utcnow()), db.jdump(cal), s["id"])
+    return _complete(s["id"], s["user_id"])
+
+
+# ------------------------------------------------------------------ progress
+@router.get("/progress")
+def get_progress(side: Literal["left", "right"], practice: bool = False, user=Depends(current_user)):
+    return progress.tracker(user["id"], side, practice)
+
+
 @router.get("/sessions")
-def history(user=Depends(current_user)):
+def list_sessions(user=Depends(current_user)):
     rows = db.q("SELECT * FROM mobility_sessions WHERE user_id=? AND status='done' ORDER BY id DESC LIMIT 50", user["id"])
     return [_view(r) for r in rows]
 

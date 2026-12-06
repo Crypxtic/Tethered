@@ -66,6 +66,16 @@ app.include_router(mobility_api)
 
 
 @app.middleware("http")
+async def revalidate_static(request, call_next):
+    """The site's JS modules change with each update; make browsers check (cheap: ETag
+    → 304) instead of running an old cached copy next to a new server."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.middleware("http")
 async def same_origin_writes(request, call_next):
     """CSRF guard: auth is a cookie, so refuse writes that come from another site."""
     if request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -75,7 +85,7 @@ async def same_origin_writes(request, call_next):
             return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
     return await call_next(request)
 
-Category = Literal["overall", "sleep", "recovery", "activity", "stress", "presence"]
+Category = Literal["overall", "sleep", "recovery", "activity", "stress", "presence", "mobility"]
 Level = Literal["off", "summary", "trend"]
 
 
