@@ -12,7 +12,6 @@ const SHARE_ROWS = [
   ["sleep", "Sleep", "Shorter or later nights than your usual, and your usual bedtime (so people can say goodnight)."],
   ["recovery", "Recovery", "When your body seems run-down."],
   ["activity", "Activity", "Moving less than usual for a few days."],
-  ["mobility", "Shoulder recovery", "Whether your shoulder checks are improving. More detail adds your mobility score and how far it has come. Practice runs are never shared."],
   ["presence", "Right now", "Asleep, working out or around, and when your band last synced. More detail says which workout (“Out for a run”)."],
 ];
 const LEVELS = [["off", "Off"], ["summary", "Summary"], ["trend", "More detail"]];
@@ -106,13 +105,6 @@ function memberCard(m, gid, onNudged) {
       h("strong", p.label),
       p.detail ? h("span.muted", ` · ${p.detail}`) : null,
       p.inferred ? h("span.small.muted", { title: "Based on their usual sleep hours and no recent movement. Band data arrives when their phone syncs." }, " · estimated") : null));
-  }
-  for (const r of m.mobility?.sides || []) {
-    card.append(h("div.recovery", { class: r.verdict || "" },
-      h("span.emoji", { "aria-hidden": "true" }, r.verdict === "improving" ? "💪" : "🩹"),
-      h("div", h("strong", r.text),
-        r.detail ? h("span.small.muted.block", r.detail) : null,
-        h("span.small.muted.block", `${r.checks} check${r.checks === 1 ? "" : "s"} · last ${fmt.ago(r.last_check)}`))));
   }
   if (m.overall && m.overall.state !== "steady") card.append(h("p", m.overall.text));
   if (m.signals?.length) {
