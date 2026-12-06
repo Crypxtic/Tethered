@@ -8,11 +8,12 @@ export async function profilePage(el, ctx) {
   if (ctx.query.get("linked")) toast("Sensor Bio band linked");
   const rerender = () => profilePage(el, { ...ctx, query: new URLSearchParams() });
   mount(el,
+    me.profile_missing?.length ? h("div.banner", `Please fill in your ${me.profile_missing.join(", ")} to keep using Tethered. It's what makes your sleep and heart-rate targets fit you.`) : null,
     h("div.page-head", h("div", h("h1", "Health & band"), h("p.muted", `Signed in as ${me.email}`))),
     h("div.stack",
       h("section.card.stack", h("div.card-head", h("h2", "Your band")), bandPanel({ me, query: ctx.query, onChange: rerender })),
       me.band ? remindersCard(me) : null,
-      await profileForm({ submitLabel: "Save changes", onSaved: () => toast("Saved") })));
+      await profileForm({ submitLabel: "Save changes", onSaved: async () => { toast("Saved"); await ctx.session.refresh(); if (!ctx.session.me.profile_missing?.length && ctx.query.get("needed")) ctx.go("/dashboard"); } })));
 }
 
 const REMINDERS = [

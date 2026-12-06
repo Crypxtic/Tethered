@@ -2,6 +2,14 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Optional local secrets file (git-ignored): KEY=value lines, never overrides real env vars.
+_envfile = ROOT / ".env"
+if _envfile.exists():
+    for _line in _envfile.read_text().splitlines():
+        _k, _, _v = _line.partition("=")
+        if _k.strip() and not _k.lstrip().startswith("#"):
+            os.environ.setdefault(_k.strip(), _v.strip().strip("'\""))
 DERIVED_DIR = Path(os.environ.get("CARECIRCLE_DERIVED", ROOT / "data" / "derived"))
 DB_PATH = Path(os.environ.get("CARECIRCLE_DB", ROOT / "data" / "carecircle.db"))
 TZ = os.environ.get("CARECIRCLE_TZ", "America/Chicago")
@@ -31,6 +39,9 @@ SENSORBIO_CLIENT_SECRET = os.environ.get("SENSORBIO_CLIENT_SECRET", "")
 # Organization API key (platform.sensorbio.com → Developers). Lets the server read
 # org members' data by user_id; an admin links each website account to a member.
 SENSORBIO_API_KEY = os.environ.get("SENSORBIO_API_KEY", "")
+# SDK Key (platform.sensorbio.com → Developer Settings). Used only server-side to mint single-use
+# tokens for the Sensor Bio mobile SDK; it must never be sent to a browser or phone.
+SENSORBIO_SDK_KEY = os.environ.get("SENSORBIO_SDK_KEY", "")
 # Comma-separated emails of website accounts that may link org members.
 ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("CARECIRCLE_ADMIN_EMAILS", "").split(",") if e.strip()}
 SENSORBIO_API = os.environ.get("SENSORBIO_API", "https://api.sensorbio.com")
@@ -46,6 +57,10 @@ def demo_mode() -> bool:
 
 def sensorbio_org_configured() -> bool:
     return bool(SENSORBIO_API_KEY)
+
+
+def sensorbio_sdk_configured() -> bool:
+    return bool(SENSORBIO_SDK_KEY)
 
 
 def sensorbio_configured() -> bool:

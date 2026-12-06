@@ -1,7 +1,7 @@
 // Health information form, shared by setup and the profile page.
 // The server stores metric; imperial is converted here for display/entry.
 import { api } from "./api.js";
-import { h } from "./ui.js";
+import { h, tzTools } from "./ui.js";
 
 const CM_PER_IN = 2.54, KG_PER_LB = 0.45359237;
 
@@ -38,6 +38,8 @@ function chipInput(name, label, values, placeholder) {
 
 export async function profileForm({ submitLabel = "Save", onSaved }) {
   const p = await api.get("/api/profile");
+  const mine = (await api.get("/api/me")).settings || {};
+  p.tz = mine.tz; p.tz_manual = mine.tz_manual;
   let units = p.units || "metric";
 
   const birth = h("input", { id: "f-birth", type: "date", name: "birth_date", value: p.birth_date || "", max: new Date().toISOString().slice(0, 10) });
@@ -64,12 +66,12 @@ export async function profileForm({ submitLabel = "Save", onSaved }) {
   };
   const drawUnits = () => {
     if (units === "metric") {
-      hLabel.textContent = "Height (cm)"; wLabel.textContent = "Weight (kg)";
+      hLabel.textContent = "Height (cm) *"; wLabel.textContent = "Weight (kg) *";
       hCm.value = cm ? Math.round(cm * 10) / 10 : "";
       w.value = kg ? Math.round(kg * 10) / 10 : "";
       heightBox.replaceChildren(hCm);
     } else {
-      hLabel.textContent = "Height (ft, in)"; wLabel.textContent = "Weight (lb)";
+      hLabel.textContent = "Height (ft, in) *"; wLabel.textContent = "Weight (lb) *";
       const totalIn = cm ? cm / CM_PER_IN : null;
       hFt.value = totalIn ? Math.floor(totalIn / 12) : "";
       hIn.value = totalIn ? Math.round((totalIn % 12) * 10) / 10 : "";
@@ -91,18 +93,32 @@ export async function profileForm({ submitLabel = "Save", onSaved }) {
   const steps = h("input", { id: "f-steps", type: "number", min: 1000, max: 50000, step: 500, value: p.goal_steps || "", placeholder: "8000" });
   const sleepH = h("input", { id: "f-sleep", type: "number", min: 4, max: 12, step: 0.5, value: p.goal_sleep_min ? p.goal_sleep_min / 60 : "", placeholder: "8" });
 
+  // Time zone: lets people in a group see each other's local time and keeps bedtime nudges on the right clock.
+  const detected = tzTools.detect();
+  const zones = [...new Set([p.tz || detected, detected, ...tzTools.all()])].filter(Boolean);
+  const tzSel = h("select", { id: "f-tz" }, zones.map((z) => h("option", { value: z, selected: z === (p.tz || detected) }, z.replace(/_/g, " "))));
+  const tzNow = h("span.hint");
+  const showNow = () => { tzNow.textContent = `It's ${tzTools.clock(tzSel.value) || "–"} there now.`; };
+  let tzTouched = !!p.tz_manual;
+  tzSel.addEventListener("change", () => { tzTouched = true; showNow(); });
+  showNow();
+  const tzField = h("div.field", h("label", { for: "f-tz" }, "Your time zone"),
+    h("div.tz-row", tzSel, h("button.btn.ghost", { type: "button", onclick: () => { tzSel.value = detected; tzTouched = true; showNow(); } }, "Use this device's")),
+    h("span.hint", "People in your groups see your local time, and reminders follow it. "), tzNow);
+
   const err = h("p.field-error", { role: "alert" });
   const btn = h("button.btn", { type: "submit" }, submitLabel);
   const fld = (label, input, hint) => h("div.field", typeof label === "string" ? h("label", { for: input.id }, label) : label, input, hint && h("span.hint", hint));
 
   const form = h("form.stack", { novalidate: true },
     h("section.card.stack",
-      h("div.card-head", h("h2", "About you"), h("div.seg", { role: "group", "aria-label": "Units" }, unitBtns)),
+      h("div.card-head", h("h2", "About you"), h("span.sub", "* required"), h("div.seg", { role: "group", "aria-label": "Units" }, unitBtns)),
       h("div.fields",
-        fld("Date of birth", birth),
-        fld("Sex", sex, "Used for heart-rate and sleep norms."),
+        fld("Date of birth *", birth),
+        fld("Sex *", sex, "Used for heart-rate and sleep norms."),
         fld(hLabel, heightBox),
-        fld(wLabel, weightBox))),
+        fld(wLabel, weightBox),
+        tzField)),
     h("section.card.stack",
       h("div.card-head", h("h2", "Health background"), h("span.sub", "Optional. Only you can see this.")),
       conditions.el, meds.el, allergies.el),
@@ -119,6 +135,13 @@ export async function profileForm({ submitLabel = "Save", onSaved }) {
     e.preventDefault();
     err.textContent = "";
     readBack();
+    const missing = [[birth.value, "date of birth", birth], [sex.value, "sex", sex], [cm, "height", units === "metric" ? hCm : hFt],
+      [kg, "weight", w]].filter(([v]) => !v);
+    if (missing.length) {
+      err.textContent = `Please fill in your ${missing.map((m) => m[1]).join(", ")}.`;
+      missing[0][2].focus();
+      return;
+    }
     btn.disabled = true;
     try {
       const saved = await api.put("/api/profile", {
@@ -135,6 +158,7 @@ export async function profileForm({ submitLabel = "Save", onSaved }) {
         goal_steps: steps.value ? Math.round(+steps.value) : null,
         goal_sleep_min: sleepH.value ? Math.round(+sleepH.value * 60) : null,
       });
+      await api.post("/api/me/timezone", { tz: tzSel.value, manual: tzTouched });
       await onSaved?.(saved);
     } catch (ex) {
       err.textContent = ex.message;

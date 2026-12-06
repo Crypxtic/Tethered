@@ -1,6 +1,6 @@
 import { api, ApiError } from "../lib/api.js";
 import { barChart, esc, lineChart, segmentBar, sparkline } from "../lib/charts.js";
-import { fmt, h, METRIC, mount } from "../lib/ui.js";
+import { fmt, h, METRIC, mount, syncChip } from "../lib/ui.js";
 
 const STATE = {
   steady: { cls: "good", icon: "✓", label: "Steady" },
@@ -60,7 +60,8 @@ export async function dashboardPage(el, { session, go }) {
   const head = h("div.page-head",
     h("div",
       h("h1", `Hi ${name}`),
-      h("p.muted", `${fmt.day(d.as_of)} · ${d.device.type}${d.device.battery != null ? ` · battery ${d.device.battery}%` : ""} · synced ${fmt.ago(d.device.last_upload)}`)),
+      h("p.muted", `${fmt.day(d.as_of)} · ${d.device.type}${d.device.battery != null ? ` · battery ${d.device.battery}%` : ""}`),
+      h("p", syncChip(d.device.last_upload, { tz: session.me.settings?.tz }), d.source === "demo" ? h("span.small.muted", " (recorded demo data)") : null)),
     h("button.btn.secondary", { onclick: () => dashboardPage(el, { session, go }) }, "Refresh"));
 
   const banner = d.note ? h("div.banner", d.note, h("a.link-btn", { href: "#/profile" }, "Connect my band →")) : null;
@@ -95,6 +96,10 @@ export async function dashboardPage(el, { session, go }) {
         h("td", b?.value != null ? m.show(b.value) : "–"),
         h("td", h("span.pill", { title: b?.why || "" }, SRC[b?.source] || "–"), " ", b?.why || ""));
     }))),
+    d.bio && (d.bio.bmi || d.bio.max_hr) ? h("p.small", `For your body: ${[
+      d.bio.sleep_need && `sleep target ${fmt.hm(d.bio.sleep_need.value)} (${d.bio.sleep_need.why})`,
+      d.bio.resting_hr && `expected resting heart rate ~${Math.round(d.bio.resting_hr.value)} bpm (${d.bio.resting_hr.why})`,
+      d.bio.max_hr && `estimated max heart rate ${d.bio.max_hr} bpm`].filter(Boolean).join("; ")}.`) : null,
     h("p.small.muted", `Built from ${d.history_days} day${d.history_days === 1 ? "" : "s"} of your data, plus your health information while there isn't much history yet. `,
       h("a", { href: "#/profile" }, "Update health information")));
 

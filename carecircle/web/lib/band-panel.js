@@ -23,17 +23,33 @@ export function bandPanel({ me, query, onChange }) {
           ? `Last synced ${fmt.ago(link.last_synced_at)}.`
           : "Using a recorded Sensor Bio week so you can explore. Switch to your own band any time.")),
       h("span.spacer"),
-      h("button.btn.danger", {
-        onclick: async () => {
-          if (!confirm("Unlink this band? Your dashboard will be empty until you link one again.")) return;
-          await api.del("/api/band");
-          toast("Band unlinked");
-          onChange?.();
-        },
-      }, "Unlink")));
+      unlinkControl()));
     if (link.status === "needs_relink" && link.auth_mode !== "org") {
       box.append(h("div.banner", "Your Sensor Bio connection expired.", h("button.btn", { onclick: connect }, "Reconnect")));
     }
+  }
+
+  // Two-step inline confirm: native confirm() is blocked in some embedded browsers.
+  function unlinkControl() {
+    const wrap = h("span.row", { style: { gap: "8px", flexWrap: "nowrap" } });
+    const idle = () => wrap.replaceChildren(h("button.btn.danger", { type: "button", onclick: ask }, "Unlink"));
+    const ask = () => wrap.replaceChildren(
+      h("span.small.muted", "Unlink this band?"),
+      h("button.btn.danger", { type: "button", onclick: doIt }, "Yes, unlink"),
+      h("button.btn.ghost", { type: "button", onclick: idle }, "Cancel"));
+    async function doIt(e) {
+      e.currentTarget.disabled = true;
+      try {
+        await api.del("/api/band");
+        toast("Band unlinked");
+        onChange?.();
+      } catch (ex) {
+        toast(ex.message, "error");
+        idle();
+      }
+    }
+    idle();
+    return wrap;
   }
 
   async function connect(e) {

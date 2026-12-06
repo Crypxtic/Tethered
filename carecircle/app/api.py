@@ -15,7 +15,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from . import auth, db, events, health, movement, presence, reminders, sensorbio
 from .auth import current_user, iso, utcnow
 from . import config as cfg
-from .config import sensorbio_configured, sensorbio_org_configured
+from .config import sensorbio_configured, sensorbio_org_configured, sensorbio_sdk_configured
 
 router = APIRouter(prefix="/api")
 
@@ -63,6 +63,14 @@ class ProfileIn(BaseModel):
 
 
 # ------------------------------------------------------------------ account
+REQUIRED_PROFILE = {"birth_date": "date of birth", "sex": "sex", "height_cm": "height", "weight_kg": "weight"}
+
+
+def missing_profile_fields(user_id: int) -> list[str]:
+    p = db.q1("SELECT * FROM health_profiles WHERE user_id=?", user_id) or {}
+    return [label for k, label in REQUIRED_PROFILE.items() if not p.get(k)]
+
+
 def _me(user: dict) -> dict:
     acct = db.q1("SELECT email, created_at, onboarded_at FROM accounts WHERE user_id=?", user["id"]) or {}
     return {
@@ -70,11 +78,14 @@ def _me(user: dict) -> dict:
         "onboarded": bool(acct.get("onboarded_at")),
         "band": health.link_for(user["id"]),
         "has_profile": bool(db.q1("SELECT 1 FROM health_profiles WHERE user_id=?", user["id"])),
+        "profile_missing": missing_profile_fields(user["id"]),
         "sensorbio_available": sensorbio_configured(),
         "org_available": sensorbio_org_configured(),
+        "sdk_available": sensorbio_sdk_configured(),
         "org_request": bool(db.q1("SELECT 1 FROM org_link_requests WHERE user_id=?", user["id"])),
         "is_admin": is_admin(user),
-        "settings": {**reminders.settings(user["id"]), "tz": str(presence.user_tz(user["id"]))},
+        "settings": {**reminders.settings(user["id"]), "tz": str(presence.user_tz(user["id"])),
+                     "tz_manual": db.setting(user["id"], "tz_manual") == "1"},
     }
 
 
@@ -91,6 +102,7 @@ class SettingsIn(BaseModel):
 
 class TimezoneIn(BaseModel):
     tz: str = Field(..., max_length=64)
+    manual: bool = False  # True when the person chose it; browser auto-detect then stops overriding it
 
 
 @router.put("/me/settings")
@@ -108,8 +120,12 @@ def set_timezone(body: TimezoneIn, user=Depends(current_user)):
         ZoneInfo(body.tz)
     except Exception:
         raise HTTPException(400, "Unknown time zone.")
+    if not body.manual and db.setting(user["id"], "tz_manual") == "1":
+        return {"tz": db.setting(user["id"], "tz", body.tz), "manual": True}  # keep their own choice
     db.set_setting(user["id"], "tz", body.tz)
-    return {"tz": body.tz}
+    if body.manual:
+        db.set_setting(user["id"], "tz_manual", "1")
+    return {"tz": body.tz, "manual": body.manual}
 
 
 @router.get("/me/now")
@@ -152,7 +168,10 @@ def me(user=Depends(current_user)):
 
 @router.post("/onboarding/complete")
 def onboarding_complete(user=Depends(current_user)):
-    # a band is optional: family and friends can join groups to support someone
+    # a band is optional (family and friends can join groups to support someone), health information is not
+    missing = missing_profile_fields(user["id"])
+    if missing:
+        raise HTTPException(400, "Please fill in your " + ", ".join(missing) + ".")
     db.ex("UPDATE accounts SET onboarded_at=COALESCE(onboarded_at, ?) WHERE user_id=?", iso(utcnow()), user["id"])
     events.emit("user.onboarded", user_id=user["id"])
     return _me(user)
@@ -209,6 +228,19 @@ def sensorbio_callback(request: Request, code: str | None = None, state: str | N
     _prefill_profile(user["id"], sb_user)
     events.emit("band.linked", user_id=user["id"], provider="sensorbio")
     return RedirectResponse(back + "?linked=1")
+
+
+@router.post("/band/sdk-token")
+def band_sdk_token(response: Response, user=Depends(current_user)):
+    """For our mobile app: a fresh single-use Sensor Bio SDK token for the signed-in person.
+    Returns only the token and organization id, never the SDK Key. One token per sign-in, no caching."""
+    if not sensorbio_sdk_configured():
+        raise HTTPException(503, "The Sensor Bio SDK isn't set up on this server (missing SDK key).")
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return sensorbio.sdk_token()
+    except sensorbio.SensorBioError as e:
+        raise HTTPException(502 if e.status else 503, "Couldn't get a Sensor Bio sign-in token right now.")
 
 
 @router.post("/band/org-request", status_code=201)

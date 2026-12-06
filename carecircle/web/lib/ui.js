@@ -21,7 +21,8 @@ export function h(tag, attrs, ...children) {
   return el;
 }
 
-function append(el, children) {
+export function append(el, ...rest) {
+  const children = rest.length === 1 && Array.isArray(rest[0]) ? rest[0] : rest;
   for (const c of children.flat(Infinity)) {
     if (c == null || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
@@ -75,6 +76,48 @@ export const fmt = {
     return `${Math.round(s / 86400)} days ago`;
   },
 };
+
+// ---------- time zones
+export const tzTools = {
+  detect: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  all: () => {
+    const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    return zones.includes("UTC") ? zones : ["UTC", ...zones];
+  },
+  // their wall-clock time right now, e.g. "9:41 PM"
+  clock: (tz) => {
+    try { return new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: tz }); }
+    catch { return null; }
+  },
+  offsetMin: (tz, at = new Date()) => {
+    const wall = (z) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23",
+      year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(at).map((x) => [x.type, x.value]));
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute); };
+    return Math.round((wall(tz) - wall(tzTools.detect())) / 60000);
+  },
+  // "3 h ahead of you" / "same time as you"
+  vsYou: (tz) => {
+    try {
+      const d = tzTools.offsetMin(tz);
+      if (!d) return "same time as you";
+      const a = Math.abs(d), hh = Math.floor(a / 60), mm = a % 60;
+      return `${hh ? `${hh} h` : ""}${hh && mm ? " " : ""}${mm ? `${mm} min` : ""} ${d > 0 ? "ahead of" : "behind"} you`;
+    } catch { return null; }
+  },
+};
+
+// When the band last uploaded, with a freshness colour: ≤1 h fresh, ≤6 h ok, older stale.
+export function syncChip(iso, { tz, who } = {}) {
+  const prefix = who ? `${who}'s band` : "Band";
+  if (!iso) return h("span.sync-chip.stale", { title: "No upload time reported yet" }, `${prefix}: no sync yet`);
+  const hrs = (Date.now() - new Date(iso).getTime()) / 36e5;
+  const level = hrs <= 1 ? "fresh" : hrs <= 6 ? "ok" : "stale";
+  let exact;
+  try { exact = new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz || undefined, timeZoneName: "short" }); }
+  catch { exact = new Date(iso).toLocaleString(); }
+  return h("span.sync-chip", { class: level, title: `Last upload ${exact}` },
+    h("i", { "aria-hidden": "true" }), `${prefix} updated ${fmt.ago(iso)}`, h("span.sync-exact", ` · ${exact}`));
+}
 
 export function initials(name = "") {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";

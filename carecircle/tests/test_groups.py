@@ -194,6 +194,8 @@ def test_chat_and_unread(mk):
 
 def test_supporter_without_band_can_finish_setup(mk):
     c = mk("Mom")
+    assert c.post("/api/onboarding/complete").status_code == 400   # health information is required
+    c.put("/api/profile", json={"birth_date": "1965-03-01", "sex": "female", "height_cm": 165, "weight_kg": 70})
     assert c.post("/api/onboarding/complete").json()["onboarded"]
 
 
@@ -204,7 +206,7 @@ def test_baseline_uses_profile_until_history_builds(mk):
     b = baseline.compute(ana.uid, TODAY, pd.DataFrame(columns=list(baseline.METRICS)))
     assert b["sleep_min"]["value"] == 450 and b["sleep_min"]["source"] == "profile"   # 65+
     assert b["steps"]["value"] == 6000
-    assert b["resting_hr"]["value"] == 54 and "medication" in b["resting_hr"]["why"]
+    assert b["resting_hr"]["value"] == 57 and "medication" in b["resting_hr"]["why"]
     assert b["resting_hrv"]["source"] == "learning"
 
     frame = fake_days()
@@ -228,3 +230,32 @@ def test_history_accumulates(mk, fake_band):
     fake_band(ana.uid, fake_days().head(9))  # older days arrive later: both are kept
     d = ana.get("/api/dashboard").json()
     assert d["history_days"] == 14 and len(d["days"]) == 14
+
+
+def test_resting_hr_and_sleep_expectations_use_body_data():
+    from datetime import date
+    base = {"birth_date": "1990-01-01", "sex": "male"}
+    lean = baseline.profile_expectations({**base, "height_cm": 180, "weight_kg": 72}, date(2026, 6, 1))
+    heavy = baseline.profile_expectations({**base, "height_cm": 175, "weight_kg": 100}, date(2026, 6, 1))
+    assert heavy["resting_hr"]["value"] > lean["resting_hr"]["value"] and "BMI" in heavy["resting_hr"]["why"]
+    teen = baseline.profile_expectations({"birth_date": "2012-01-01"}, date(2026, 6, 1))
+    assert teen["sleep_min"]["value"] == 540 and teen["resting_hr"]["value"] > 64
+    assert baseline.max_hr({"birth_date": "1986-06-01"}, date(2026, 6, 1)) == 180
+
+
+def test_websocket_pushes_new_messages_to_members_only(mk):
+    from starlette.websockets import WebSocketDisconnect
+    ana, bo, eve = mk("Ana"), mk("Bo"), mk("Eve")
+    gid = ana.post("/api/groups", json={"name": "Crew", "kind": "peer"}).json()["id"]
+    code = ana.post(f"/api/groups/{gid}/invites").json()["code"]
+    assert bo.post(f"/api/invites/{code}/accept").json()["group_id"] == gid
+    with bo.websocket_connect(f"/api/groups/{gid}/ws") as ws:
+        ws.receive_json()                                   # history on connect (the system messages)
+        ana.post(f"/api/groups/{gid}/messages", json={"body": "hello live"})
+        got = ws.receive_json()
+        assert got["type"] == "messages" and got["messages"][-1]["body"] == "hello live"
+    try:                                                    # outsiders are refused
+        with eve.websocket_connect(f"/api/groups/{gid}/ws"):
+            raise AssertionError("outsider connected")
+    except WebSocketDisconnect as e:
+        assert e.code == 4401

@@ -1,5 +1,5 @@
 import { api, ApiError } from "../lib/api.js";
-import { fmt, h, initials, mount, toast } from "../lib/ui.js";
+import { fmt, h, initials, mount, syncChip, toast, tzTools } from "../lib/ui.js";
 
 const STATE = {
   steady: { cls: "good", icon: "✓", label: "Doing steady" },
@@ -15,7 +15,7 @@ const SHARE_ROWS = [
   ["presence", "Right now", "Asleep, working out or around, and when your band last synced. More detail says which workout (“Out for a run”)."],
 ];
 const LEVELS = [["off", "Off"], ["summary", "Summary"], ["trend", "More detail"]];
-const CHAT_POLL_MS = 4000, CARDS_POLL_MS = 60000;
+const CHAT_POLL_MS = 4000 /* fallback only, while the socket is down */, CARDS_POLL_MS = 60000;
 
 const statusPill = (s) => h("span.status", { class: s.cls }, h("span.dot", { "aria-hidden": "true" }, s.icon), s.label);
 
@@ -73,7 +73,7 @@ export async function groupPage(el, ctx) {
 
   // keep things fresh while the page is open; stop when it's gone
   const timers = [setInterval(() => chat.poll(), CHAT_POLL_MS), setInterval(refreshCards, CARDS_POLL_MS)];
-  const stop = setInterval(() => { if (!el.isConnected) { timers.forEach(clearInterval); clearInterval(stop); } }, 1000);
+  const stop = setInterval(() => { if (!el.isConnected) { timers.forEach(clearInterval); clearInterval(stop); chat.stop(); } }, 1000);
 }
 
 // ------------------------------------------------------------------ member card
@@ -83,6 +83,8 @@ function memberCard(m, gid, onNudged) {
   if (m.role === "focus") sub.push("This group is about them");
   else if (!m.tracked && m.role === "supporter") sub.push("Supporter");
   if (m.is_self) sub.push("You: this is what others see");
+  const clock = m.tz && tzTools.clock(m.tz);
+  if (clock) sub.push(m.is_self ? `${clock} your time` : `${clock} their time (${tzTools.vsYou(m.tz)})`);
 
   let pill;
   if (!m.tracked) pill = null;
@@ -110,9 +112,9 @@ function memberCard(m, gid, onNudged) {
       h("span.pill", CATEGORY[s.category] || s.category), h("p", s.text)))));
   }
   const meta = [];
-  if (m.last_synced) meta.push(`Band synced ${fmt.ago(m.last_synced)}`);
   if (m.stale) meta.push("Couldn't refresh just now");
   if (m.last_nudge_at) meta.push(`You nudged them ${fmt.ago(m.last_nudge_at)}`);
+  if (m.has_band && m.tracked) card.append(h("p", syncChip(m.last_synced, { tz: m.tz })));
   if (meta.length) card.append(h("p.small.muted", meta.join(" · ")));
 
   if (!m.is_self) {
@@ -213,6 +215,26 @@ function chatPanel(gid, me) {
     if (stick) log.scrollTop = log.scrollHeight;
   }
 
+  // Live updates over a WebSocket; if it drops we poll every few seconds until it reconnects.
+  let socket = null, retry = 0, started = false;
+  const live = () => socket && socket.readyState === WebSocket.OPEN;
+  function connect() {
+    if (started && !el.isConnected) return;   // page is gone: stop reconnecting
+    started = true;
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    socket = new WebSocket(`${proto}://${location.host}/api/groups/${gid}/ws?after=${lastId}`);
+    socket.onopen = () => { retry = 0; };
+    socket.onmessage = (ev) => {
+      const data = JSON.parse(ev.data);
+      if (data.type === "messages") add(data.messages);
+    };
+    socket.onclose = (ev) => {
+      socket = null;
+      if (ev.code === 4401 || ev.code === 4403) return;       // signed out or no longer a member
+      setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++));
+    };
+  }
+
   async function poll() {
     if (busy) return;
     busy = true;
@@ -229,7 +251,7 @@ function chatPanel(gid, me) {
     try {
       await api.post(`/api/groups/${gid}/messages`, { body });
       ta.value = "";
-      await poll();
+      if (!live()) await poll();       // when the socket is up, the server pushes it back to us
       log.scrollTop = log.scrollHeight;
     } catch (ex) { toast(ex.message, "error"); }
     finally { btn.disabled = false; ta.focus(); }
@@ -240,8 +262,8 @@ function chatPanel(gid, me) {
     h("div.chat-head", h("h2", "Chat"), h("span.small.muted", "Only people in this group can read it")),
     log,
     h("form.composer", { onsubmit: send }, ta, btn));
-  poll();
-  return { el, poll };
+  poll().then(connect);
+  return { el, poll: () => (live() ? null : poll()), stop: () => socket?.close() };
 }
 
 // ------------------------------------------------------------------ invite dialog

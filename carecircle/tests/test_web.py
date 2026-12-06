@@ -256,3 +256,30 @@ def test_org_link_flow(client, org):
 def test_org_link_unavailable_without_key(client, fake_sensorbio):
     signup(client)
     assert client.post("/api/band/org-request").status_code == 503
+
+
+def test_sdk_token_exchange_never_leaks_the_key(client, monkeypatch):
+    from app import sensorbio
+    assert client.post("/api/band/sdk-token").status_code == 401           # must be signed in to our site
+    signup(client)
+    assert client.post("/api/band/sdk-token").status_code == 503           # no SDK key configured
+
+    monkeypatch.setattr(cfg, "SENSORBIO_SDK_KEY", "sbsk_secret_value")
+    seen = []
+
+    class FakeClient:
+        def __init__(self, *a, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def post(self, url, json=None, headers=None):
+            seen.append((url, headers))
+            n = len(seen)
+            body = {"sdk_token": f"sbst_{n}", "organization_id": "org-1", "expires_in_seconds": 300}
+            return type("R", (), {"status_code": 200, "content": b"x", "json": lambda self: body})()
+
+    monkeypatch.setattr(sensorbio.httpx, "Client", FakeClient)
+    a, b = client.post("/api/band/sdk-token"), client.post("/api/band/sdk-token")
+    assert a.status_code == 200 and a.json() == {"sdk_token": "sbst_1", "organization_id": "org-1", "expires_in_seconds": 300}
+    assert b.json()["sdk_token"] == "sbst_2"                                # fresh token each time, never cached
+    assert "sbsk_secret_value" not in a.text and a.headers["cache-control"] == "no-store"
+    assert seen[0][0].endswith("/sdk/v1/token") and seen[0][1]["Authorization"] == "SDKKey sbsk_secret_value"

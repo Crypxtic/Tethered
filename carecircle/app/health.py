@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
-from . import db, sensorbio
+from . import baseline, db, sensorbio
 from .config import DERIVED_DIR, TZ
 from .data import RealSource
 
@@ -227,7 +227,10 @@ def dashboard(user_id: int) -> dict:
         return {"linked": False}
     r = status_mod.refresh(user_id)
     data, frame, as_of = r["data"], r["frame"], r["data"]["as_of"]
-    profile = db.q1("SELECT goal_steps, goal_sleep_min FROM health_profiles WHERE user_id=?", user_id) or {}
+    profile = db.q1("SELECT * FROM health_profiles WHERE user_id=?", user_id) or {}
+    if profile:
+        profile["medications"] = db.jload(profile.get("medications")) or []
+    expect = baseline.profile_expectations(profile, as_of)
     # charts come from the stored history, so days the band API no longer returns still show
     days = frame[frame.index <= as_of].tail(DAYS)
     today = days.loc[as_of] if as_of in days.index else pd.Series(dtype=float)
@@ -240,7 +243,9 @@ def dashboard(user_id: int) -> dict:
         "as_of": str(as_of),
         "note": data["note"],
         "goals": {"steps": profile.get("goal_steps") or data["snapshot"].get("steps_goal") or 8000,
-                  "sleep_min": profile.get("goal_sleep_min") or 480},
+                  "sleep_min": profile.get("goal_sleep_min") or expect["sleep_min"]["value"]},
+        "bio": {"bmi": baseline.bmi_of(profile), "max_hr": baseline.max_hr(profile, as_of),
+                "sleep_need": expect["sleep_min"], "resting_hr": expect["resting_hr"]},
         "scores": {k: _num(today.get(f"{k}_score")) for k in ("sleep", "recovery", "activity")},
         "today": {"steps": _num(today.get("steps"))},
         "sleep": data["snapshot"]["sleep"],
