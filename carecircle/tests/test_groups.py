@@ -249,6 +249,23 @@ def test_resting_hr_rise_is_judged_against_their_own_median():
     assert b2["resting_hr"]["source"] == "blended" and baseline.evaluate(two, TODAY, b2) == []
 
 
+def test_a_normal_swing_for_a_variable_sleeper_is_not_flagged():
+    # Same usual (7.5 h) and the same two nights at 6.2 h (83%): a steady sleeper is flagged,
+    # someone whose sleep swings ±1.5 h night to night is not.
+    steady = _days(10, sleep_min=[450.0, 455.0, 445.0, 450.0, 452.0, 448.0, 450.0, 450.0, 372.0, 372.0])
+    swingy = _days(10, sleep_min=[360.0, 540.0, 450.0, 370.0, 530.0, 450.0, 365.0, 535.0, 372.0, 372.0])
+    for frame, flagged in ((steady, True), (swingy, False)):
+        b = baseline.compute_from(frame, TODAY, None)
+        assert b["sleep_min"]["value"] == 450
+        kinds = [s.kind for s in baseline.evaluate(frame, TODAY, b)]
+        assert ("sleep_low" in kinds) is flagged, (b["sleep_min"], kinds)
+
+
+def test_bedtime_spread_is_in_hours_not_percent():
+    b = baseline.compute_from(_days(10, bed_hour=23.0), TODAY, None)
+    assert b["bed_hour"]["spread"] == 0.25   # not 5% of 23:00 (over an hour)
+
+
 def test_three_short_nights_are_worth_a_check_in():
     frame = _days(10, sleep_min=[480.0] * 7 + [390.0] * 3)   # 81% of usual, 3 nights running
     sigs = baseline.evaluate(frame, TODAY, baseline.compute_from(frame, TODAY, None))

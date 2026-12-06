@@ -196,12 +196,20 @@ is short). HRV, bedtime and resting HR are only judged against 3+ days of the pe
 against a profile expectation. Tense stretches compare with the person's calm heart rate (still, awake minutes over the same
 28 days; needs 2 h of them).
 
+**"Out of range" means outside the person's own normal variation.** Each rule below has a fixed minimum
+change (e.g. 25% for HRV). Once there are 3 days of their own data, the change must *also* be more than
+2× their **spread**: how much that metric normally moves day to day, measured robustly as
+1.4826 × the median absolute deviation (MAD) over the same 28 days. So someone whose sleep swings ±1.5 h
+isn't flagged for a 6 h night that would be news for a steady 7.5 h sleeper. The spread never goes below
+5% of their usual (15 min for bedtime), so a run of identical days doesn't make every wobble look unusual.
+`SPREAD_K` and `SPREAD_FLOOR` in `app/baseline.py`.
+
 | Signal | Trigger | Circle sees (trend / summary) |
 |---|---|---|
-| sleep_low | last night <70% of usual, or 2 of 3 nights <85% (worth a check-in if both, or all 3 nights) | "Sleeping less than usual…" / "Sleep's been rough" |
-| late_nights | bedtime >1 h later than usual on 2 of 3 nights (own history only) | "Later nights than usual" / "Off their usual rhythm" |
-| recovery_low | overnight HRV ≥25% below usual and/or resting HR ≥4 bpm above | "Body seems more run-down…" / "Running low" |
-| activity_low | 2 of the last 3 finished days under 60% of usual steps | "Moving less than usual…" / "Quieter than usual" |
+| sleep_low | last night <70% of usual, or 2 of 3 nights <85%, each also beyond 2× spread (worth a check-in if both, or all 3 nights) | "Sleeping less than usual…" / "Sleep's been rough" |
+| late_nights | bedtime >1 h (and >2× spread) later than usual on 2 of 3 nights (own history only) | "Later nights than usual" / "Off their usual rhythm" |
+| recovery_low | overnight HRV >25% below usual and/or resting HR ≥4 bpm above, each also beyond 2× spread | "Body seems more run-down…" / "Running low" |
+| activity_low | 2 of the last 3 finished days under 60% of usual steps (and >2× spread below) | "Moving less than usual…" / "Quieter than usual" |
 | stress_stretch | HR ≥15 bpm over calm baseline for 20 of 30 still minutes | "Had a tense afternoon (Mon)" / "Tense day" |
 | low_wear | band on <6 h (sources that know wear time: the recording, simulated people) | "Hasn't been wearing their band much" |
 | move nudge (private only) | ≥90 min still while awake, 9am–9pm | never shared |
@@ -252,8 +260,10 @@ Circles: *Maya's people* (care: Linda, Sam), *Walk buddies* (Maya + Sam),
 ## Known limits / next steps
 - Website auth is in place; still to do before real users: encrypting Sensor Bio tokens and the
   health profile at rest, email verification / password reset, account deletion, rate limiting on login.
-- Thresholds are fixed percentages tuned on one person's 9 days. Treat them as starting points. The baseline
-  also computes each person's spread (how much they vary day to day), but the rules don't use it yet.
+- The minimum changes are fixed percentages tuned on one person's 9 days. Treat them as starting points.
+- The spread is measured over the same window as the baseline, so a long rough stretch widens it and later
+  rough days in it count less (seen with simulated Priya on Dec 2-3). Measuring the spread without the last
+  few days would fix that.
 - Live chat rooms live in memory, so the server runs as one process; several would need a shared channel.
 - The stress proxy (HR up while still) can also be caffeine, heat or illness. The wording reflects that.
 - No gyroscope in the export, so activity types are broad.

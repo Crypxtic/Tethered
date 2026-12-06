@@ -33,6 +33,14 @@ LOW_WEAR_MIN = 6 * 60            # band on less than this → "signals are less 
 # profile: blending would hide a real rise for anyone far from average. Their own median takes over
 # at MIN_DAYS, and a rise is only ever judged against it.
 OWN_FIRST = {"resting_hr"}
+# A change only counts if it is also bigger than this many times the person's own day-to-day spread
+# (robust: 1.4826 x median absolute deviation). The fixed percentages below stay as the minimum change
+# worth mentioning; the spread stops people who naturally vary a lot from being flagged for a normal
+# swing. It applies once there are MIN_DAYS of their own data to measure the spread from.
+SPREAD_K = 2.0
+# Smallest spread we assume, so a run of identical days doesn't make every wobble look unusual.
+# 5% of the usual value, except bedtime, which is a clock time (5% of 23:00 would be over an hour).
+SPREAD_FLOOR = {"bed_hour": 0.25}
 
 METRICS = ("sleep_min", "resting_hr", "resting_hrv", "steps", "bed_hour")
 LABELS = {"sleep_min": "Sleep", "resting_hr": "Resting heart rate", "resting_hrv": "HRV",
@@ -190,13 +198,22 @@ def compute_from(frame: pd.DataFrame, as_of: date, profile: dict | None) -> dict
             out[m] = {"value": None, "spread": None, "days": n, "source": "learning",
                       "why": f"needs {MIN_DAYS} days of data ({n} so far)"}
             continue
-        spread = max(mad or 0, abs(value) * 0.05, 1e-6) if mad is not None else abs(value) * 0.1
-        out[m] = {"value": round(value, 1), "spread": round(spread, 1), "days": n, "source": source, "why": why}
+        floor = SPREAD_FLOOR.get(m, abs(value) * 0.05)
+        spread = max(mad or 0, floor, 1e-6) if mad is not None else abs(value) * 0.1
+        out[m] = {"value": round(value, 1), "spread": round(spread, 2), "days": n, "source": source, "why": why}
     return out
 
 
 def _usual(b: dict) -> str:
     return "your usual" if b["source"] == "personal" else "what we'd expect for you"
+
+
+def beyond_spread(change: float, b: dict) -> bool:
+    """Is a change (in the metric's units, in the worrying direction) outside the person's normal
+    day-to-day variation? Before their spread can be measured, only the fixed thresholds apply."""
+    if b.get("days", 0) < MIN_DAYS or not b.get("spread"):
+        return True
+    return change > SPREAD_K * b["spread"]
 
 
 def evaluate(frame: pd.DataFrame, as_of: date, base: dict[str, dict]) -> list[S.Signal]:
@@ -212,21 +229,25 @@ def evaluate(frame: pd.DataFrame, as_of: date, base: dict[str, dict]) -> list[S.
     b = base.get("sleep_min", {})
     if b.get("value") and pd.notna(today.get("sleep_min")):
         ratio = today["sleep_min"] / b["value"]
-        short = int((recent["sleep_min"].dropna() < b["value"] * 0.85).sum())
-        if ratio < 0.7 or short >= 2:
-            sev = 2 if (ratio < 0.7 and short >= 2) or short >= 3 else 1
+        very_short = ratio < 0.7 and beyond_spread(b["value"] - today["sleep_min"], b)
+        short = sum(1 for v in recent["sleep_min"].dropna()
+                    if v < b["value"] * 0.85 and beyond_spread(b["value"] - v, b))
+        if very_short or short >= 2:
+            sev = 2 if (very_short and short >= 2) or short >= 3 else 1
             out.append(S.Signal(
                 "sleep_low", "sleep", sev, d,
                 self_text=f"You slept {today['sleep_min'] / 60:.1f} h last night, {(1 - ratio):.0%} under {_usual(b)} "
                           f"({b['value'] / 60:.1f} h)." + (f" That's {short} short nights in the last 3." if short >= 2 else ""),
                 circle_trend="Sleeping less than usual" + (" for a few nights" if short >= 2 else ""),
                 circle_summary="Sleep's been rough",
-                evidence={"sleep_min": round(today["sleep_min"]), "baseline_min": b["value"], "short_nights_3d": short},
+                evidence={"sleep_min": round(today["sleep_min"]), "baseline_min": b["value"],
+                          "spread_min": b["spread"], "short_nights_3d": short},
                 suggested_checkins=S.CHECKIN_IDEAS["sleep"]))
 
     b = base.get("bed_hour", {})
     if b.get("value") and b["source"] == "personal" and recent["bed_hour"].notna().sum() >= 2:
-        late = int((recent["bed_hour"].dropna() > b["value"] + 1).sum())
+        late = sum(1 for v in recent["bed_hour"].dropna()
+                   if v > b["value"] + 1 and beyond_spread(v - b["value"], b))
         if late >= 2:
             out.append(S.Signal(
                 "late_nights", "sleep", 1, d,
@@ -240,15 +261,17 @@ def evaluate(frame: pd.DataFrame, as_of: date, base: dict[str, dict]) -> list[S.
         drop = 1 - today["resting_hrv"] / hrv["value"]
     if rhr.get("value") and rhr["source"] == "personal" and pd.notna(today.get("resting_hr")):
         rise = today["resting_hr"] - rhr["value"]  # only against their own median (see OWN_FIRST)
-    flags = int((drop or 0) > 0.25) + int((rise or 0) >= 4)
+    hrv_low = drop is not None and drop > 0.25 and beyond_spread(drop * hrv["value"], hrv)
+    rhr_high = rise is not None and rise >= 4 and beyond_spread(rise, rhr)
+    flags = int(hrv_low) + int(rhr_high)
     if flags:
         parts = []
-        if (drop or 0) > 0.25:
+        if hrv_low:
             parts.append(f"overnight HRV was {drop:.0%} below {_usual(hrv)}")
-        if (rise or 0) >= 4:
+        if rhr_high:
             parts.append(f"resting heart rate was {rise:.0f} bpm above {_usual(rhr)}")
         out.append(S.Signal(
-            "recovery_low", "recovery", 2 if flags == 2 or (drop or 0) > 0.45 else 1, d,
+            "recovery_low", "recovery", 2 if flags == 2 or (hrv_low and drop > 0.45) else 1, d,
             self_text="Your body may be run-down: " + " and ".join(parts) + ". Rest, fluids and an easier day can help.",
             circle_trend="Body seems more run-down than usual", circle_summary="Running low",
             evidence={"hrv_drop_pct": None if drop is None else round(drop * 100),
@@ -258,7 +281,7 @@ def evaluate(frame: pd.DataFrame, as_of: date, base: dict[str, dict]) -> list[S.
     b = base.get("steps", {})
     done = frame[frame.index < as_of].tail(3)["steps"].dropna()
     if b.get("value") and len(done) >= 2:
-        low = int((done < b["value"] * 0.6).sum())
+        low = sum(1 for v in done if v < b["value"] * 0.6 and beyond_spread(b["value"] - v, b))
         if low >= 2:
             out.append(S.Signal(
                 "activity_low", "activity", 2 if low >= 3 else 1, d,

@@ -23,7 +23,8 @@ Tethered sits in between:
    average. So a night owl isn't flagged for late nights, and a short night only counts if it's short
    *for you*. In your first week, your health information (age, goals, medications) fills the gaps, and
    your own data takes over as it builds up. Resting heart rate and HRV are only ever judged against
-   your own history.
+   your own history. And a change only counts if it's bigger than your normal day-to-day swing: a
+   6-hour night is news for someone who always sleeps 7.5, not for someone whose nights range from 6 to 9.
 2. **You hear it first.** Anything noticed shows on your own dashboard, with the numbers, before anyone else
    sees anything.
 3. **You choose what each group sees.** For each group and each category (sleep, recovery, activity,
