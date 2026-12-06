@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// Colour and wording for the server's overall states (same as the Android app).
+/// Colour and wording for the server's overall states.
 enum StateStyle {
     static func color(_ state: String?) -> Color {
         switch state {

@@ -1,8 +1,6 @@
 # Tethered for iOS
 
-The iPhone version of the Tethered app. It has the same screens, features and wording as the
-Android app in `../android`, and talks to the same server in `../carecircle`. Together the two
-apps replace the website.
+The Tethered app for iPhone. It talks to the server in `../carecircle` and replaces the website.
 
 SwiftUI, Swift Charts and the **Sensor Bio iOS SDK 4.3.1**. iOS 18+, Xcode 16.3+
 (the SDK's requirements).
@@ -32,23 +30,22 @@ On the sign-in screen, set **Tethered server**:
 
 Plain `http` is allowed only for local addresses (`NSAllowsLocalNetworking`); use `https` anywhere else.
 
-## Same app on both platforms
+## Screens
 
-| Tab | What it does | iOS file | Android file |
-|---|---|---|---|
-| **Today** | How you're doing vs. your usual, right now (presence, bedtime, sitting), scores, steps, last night's sleep stages, heart vs. usual, your usual, all days | `DashboardView.swift` | `DashboardScreen.kt` |
-| **Groups** | Groups; join by code or link; new group | `GroupsView.swift` | `GroupsScreen.kt` |
-| (group) | People, chat, nudges and bedtime nudges, invites (share, copy, revoke), what I share, pause 24 h, leave | `GroupDetailView.swift` | `GroupDetailScreen.kt` |
-| **Band** | Sensor Bio sign-in, organization request, demo band, relink, unlink; pair the band over Bluetooth, sync, find my band, live heart rate, forget band | `BandView.swift` | `BandScreen.kt` |
-| **Activity** | Notifications (tap to open, mark read); history by day with filters and "Why?" | `ActivityView.swift` | `ActivityScreen.kt` |
-| **You** | Reminders, health information, organization bands (admins), sign out | `YouView.swift`, `HealthProfileView.swift`, `AdminView.swift` | `YouScreen.kt`, `AdminScreen.kt` |
+| Tab | What it does | File |
+|---|---|---|
+| **Today** | How you're doing vs. your usual, right now (presence, bedtime, sitting), scores, steps, last night's sleep stages, heart vs. usual, your usual, all days | `DashboardView.swift` |
+| **Groups** | Groups; join by code or link; new group | `GroupsView.swift` |
+| (group) | People, chat, nudges and bedtime nudges, invites (share, copy, revoke), what I share, pause 24 h, leave | `GroupDetailView.swift` |
+| **Band** | Sensor Bio sign-in, organization request, demo band, relink, unlink; pair the band over Bluetooth, sync, find my band, live heart rate, forget band | `BandView.swift` |
+| **Activity** | Notifications (tap to open, mark read); history by day with filters and "Why?" | `ActivityView.swift` |
+| **You** | Reminders, health information, organization bands (admins), sign out | `YouView.swift`, `HealthProfileView.swift`, `AdminView.swift` |
 
 Sign-up has the same setup steps (band → health info → all set), and an invite opened before
 signing in is kept through sign-up.
 
-Platform differences, by design:
-- Sensor Bio sign-in opens in Apple's secure sign-in sheet (`ASWebAuthenticationSession`) instead of
-  a Chrome Custom Tab. Both come back through `tethered://band/callback`.
+- Sensor Bio sign-in opens in Apple's secure sign-in sheet (`ASWebAuthenticationSession`) and comes
+  back through `tethered://band/callback`.
 - The iOS SDK syncs by itself whenever the band connects and has no sync call, so **Sync now**
   reconnects to start one.
 
@@ -66,8 +63,7 @@ developer team.
 xcodebuild test -scheme Tethered -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
-`TetheredTests/Fixtures/*.json` are real server responses, the same files the Android tests use
-(`android/app/src/test/resources/fixtures`), so both apps are checked against the same API.
+`TetheredTests/Fixtures/*.json` are real server responses, so the app's models are checked against the API.
 
 ## How the band connects
 

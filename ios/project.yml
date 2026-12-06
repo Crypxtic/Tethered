@@ -63,7 +63,7 @@ targets:
     sources:
       - path: TetheredTests
         excludes: [Fixtures]
-      - path: TetheredTests/Fixtures             # real server responses, shared with the Android tests
+      - path: TetheredTests/Fixtures             # real server responses
         buildPhase: resources
     dependencies:
       - target: Tethered

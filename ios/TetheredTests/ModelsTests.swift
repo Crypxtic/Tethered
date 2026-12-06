@@ -1,7 +1,7 @@
 import XCTest
 @testable import Tethered
 
-/// The fixtures are real responses from the Tethered server (the same files the Android tests use),
+/// The fixtures are real responses from the Tethered server,
 /// so these tests fail if the app's models drift from the API.
 final class ModelsTests: XCTestCase {
     private func fixture(_ name: String) throws -> Data {

@@ -193,7 +193,7 @@ private struct SetupDoneView: View {
     }
 }
 
-/// "1. Your band  2. Health info  3. All set", like the Android app's setup header.
+/// "1. Your band  2. Health info  3. All set": the setup header.
 private struct SetupSteps: View {
     let current: Int
 

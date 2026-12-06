@@ -93,7 +93,7 @@ The result: support that arrives when it's needed, and privacy that stays with t
   - live sensor data;
   - pairing a band over Bluetooth.
 
-  The companion phone apps (`android/`, `ios/`) do these with the Sensor Bio SDK.
+  The iOS app (`ios/`) does these with the Sensor Bio SDK.
 
 ---
 
@@ -139,8 +139,7 @@ carecircle/
 |---|---|
 | `main` | The website and server, plus battery reminders (charge at 20%, "ready to wear" at 100%) and charging detection |
 | `activefeature` | The shoulder mobility check with buzz cues, the recovery tracker, and imported test datasets |
-| `appfeature` | The first Android companion app |
-| `IOSappfeature` | Companion mobile apps (`android/`, `ios/`) with Sensor Bio SDK pairing |
+| `IOSappfeature` | The iOS app (`ios/`) with Sensor Bio SDK pairing |
 
 ---
 
@@ -148,4 +147,4 @@ carecircle/
 
 - **Data is only as fresh as the last sync.** Sensor Bio ended its live REST stream on 30 Sep 2026, so
   "right now" is worked out from the most recent syncs.
-- **The website can't control the band.** Only the companion apps talk to it, through the Sensor Bio SDK.
+- **The website can't control the band.** Only the iOS app talks to it, through the Sensor Bio SDK.

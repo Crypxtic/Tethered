@@ -258,7 +258,7 @@ def test_org_link_unavailable_without_key(client, fake_sensorbio):
     assert client.post("/api/band/org-request").status_code == 503
 
 
-# ------------------------------------------------------------------ Android app
+# ------------------------------------------------------------------ iOS app
 def test_app_oauth_hands_code_back_to_app(client, fake_sensorbio):
     signup(client)
     r = client.post("/api/band/connect", json={"app": True}).json()
@@ -292,17 +292,12 @@ def test_website_states_cant_complete_in_app(client, fake_sensorbio):
     assert client.post("/api/band/complete", json={"code": "abc", "state": state}).status_code == 400
 
 
-def test_join_link_hands_off_to_app(client, monkeypatch):
+def test_join_link_hands_off_to_app(client):
     r = client.get("/join/ABCD-2345")
     assert r.status_code == 200 and "tethered://join/ABCD-2345" in r.text
     r = client.get("/join/<script>")
     assert "<script>\"" not in r.text and "tethered://join/script" in r.text
-    assert client.get("/.well-known/assetlinks.json").status_code == 404
-    import app.main as main
-    monkeypatch.setattr(main, "ANDROID_CERT_SHA256", ["AB:CD"])
-    links = client.get("/.well-known/assetlinks.json").json()
-    assert links[0]["target"] == {"namespace": "android_app", "package_name": "com.tethered.app",
-                                  "sha256_cert_fingerprints": ["AB:CD"]}
+    assert client.get("/.well-known/assetlinks.json").status_code == 404     # no Android app links
 
 
 def test_apple_app_site_association(client, monkeypatch):

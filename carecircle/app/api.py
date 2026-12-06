@@ -97,7 +97,7 @@ def is_admin(user: dict) -> bool:
 
 
 class ConnectIn(BaseModel):
-    app: bool = False          # started from the Android app: hand the code back to the app
+    app: bool = False          # started from the iOS app: hand the code back to the app
 
 
 class CompleteIn(BaseModel):
@@ -240,7 +240,7 @@ def link_demo(user=Depends(current_user)):
 @router.post("/band/connect")
 def connect_sensorbio(body: ConnectIn | None = None, user=Depends(current_user)):
     """Start the Sensor Bio OAuth flow; the browser navigates to the returned URL.
-    With `{"app": true}` the callback hands the code back to the Android app
+    With `{"app": true}` the callback hands the code back to the iOS app
     (`{APP_SCHEME}://band/callback`), which finishes with POST /api/band/complete."""
     if not sensorbio_configured():
         raise HTTPException(503, "Sensor Bio isn't set up on this server yet (missing client id/secret).")
