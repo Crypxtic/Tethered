@@ -87,7 +87,7 @@ def is_admin(user: dict) -> bool:
 
 
 class ConnectIn(BaseModel):
-    app: bool = False          # started from the iOS app: hand the code back to the app
+    app: bool = False          # started from the Android app: hand the code back to the app
 
 
 class CompleteIn(BaseModel):
@@ -198,7 +198,7 @@ def link_demo(user=Depends(current_user)):
 @router.post("/band/connect")
 def connect_sensorbio(body: ConnectIn | None = None, user=Depends(current_user)):
     """Start the Sensor Bio OAuth flow; the browser navigates to the returned URL.
-    With `{"app": true}` the callback hands the code back to the iOS app
+    With `{"app": true}` the callback hands the code back to the Android app
     (`{APP_SCHEME}://band/callback`), which finishes with POST /api/band/complete."""
     if not sensorbio_configured():
         raise HTTPException(503, "Sensor Bio isn't set up on this server yet (missing client id/secret).")
@@ -233,7 +233,7 @@ def sensorbio_callback(request: Request, code: str | None = None, state: str | N
 
 @router.post("/band/sdk-token")
 def sdk_token(user=Depends(current_user)):
-    """Single-use credentials for the iOS app's Sensor Bio SDK (`registerUser`).
+    """Single-use credentials for the Android app's Sensor Bio SDK (`registerUser`).
     Mint a fresh one for every registration; the SDK key stays on this server."""
     if not sensorbio_sdk_configured():
         raise HTTPException(503, "The Sensor Bio SDK isn't set up on this server (missing SENSORBIO_SDK_KEY).")

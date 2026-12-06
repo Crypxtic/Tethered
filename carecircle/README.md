@@ -16,7 +16,10 @@ To use the old circle demo over HTTP (`X-User-Id` header auth and `POST /sim/res
 the server with `CARECIRCLE_DEMO=1`. Both are off by default because they let anyone act as
 anyone, and `/sim/reset` wipes the database, website accounts included.
 
-## Website (Tethered)
+## Website (Tethered), superseded by the Android app
+
+The Android app in `../android` now does everything the website did. The site in `web/` is still
+served at `/` but nothing depends on it any more.
 
 Sign up / sign in → link your band → health information → personal dashboard.
 
@@ -53,15 +56,26 @@ For bands that belong to your Sensor Bio organization, people don't have to sign
 The admin step is deliberate: sign-up doesn't verify emails, so matching by email alone would let anyone
 read someone else's band. Data is then read with `Authorization: APIKey …` plus `user_id=<their Sensor Bio id>`.
 
-### iOS app and the Sensor Bio SDK
-The iOS app (`../ios`) pairs bands over Bluetooth with the Sensor Bio iOS SDK. The SDK needs a
-single-use token minted with your SDK key, which must stay server-side:
+### Android app and the Sensor Bio SDK
+The Android app (`../android`) is the way to use Tethered: everything the website did works there.
+It pairs bands over Bluetooth with the Sensor Bio Android SDK, which needs a single-use token minted
+with your SDK key. The key must stay server-side:
 ```powershell
 $env:SENSORBIO_SDK_KEY="sbsk_..."; uvicorn app.main:app --host 0.0.0.0
 ```
-`POST /api/band/sdk-token` (signed in) returns `{organization_id, sdk_token, user_id}`; the server chooses
-`user_id` (`tethered-<account id>`) so a phone can't register as someone else. `/api/me` reports
-`sdk_available`. See `ios/README.md`.
+- `POST /api/band/sdk-token` (signed in) returns `{organization_id, sdk_token, user_id}`. The server
+  chooses `user_id` (`tethered-<account id>`) so a phone can't register as someone else. `/api/me`
+  reports `sdk_available`.
+- Sensor Bio account sign-in from the app: `POST /api/band/connect {"app": true}` → Sensor Bio →
+  `/api/band/callback` redirects to `tethered://band/callback?code&state` → the app calls
+  `POST /api/band/complete {code, state}` with its own session. The state must be one that person
+  started in the last 15 minutes.
+- Invite links are `{CARECIRCLE_PUBLIC_URL}/join/CODE`. With `CARECIRCLE_ANDROID_CERT_SHA256` set
+  (and `CARECIRCLE_ANDROID_PACKAGE`, default `com.tethered.app`), `/.well-known/assetlinks.json` makes
+  them open the app directly. Otherwise `/join/CODE` is a small page that hands off to
+  `tethered://join/CODE` and shows the code.
+
+See `android/README.md`.
 
 ### Live status and bedtime
 - **Right now** (dashboard and group cards): *Working out* (e.g. "Out for a run"), *Likely asleep*, *Around*

@@ -45,7 +45,7 @@ def redirect_uri() -> str:
 
 
 # ------------------------------------------------------------------ OAuth
-APP_STATE_PREFIX = "app."   # sign-ins started from the iOS app hand the code back to the app
+APP_STATE_PREFIX = "app."   # sign-ins started from the Android app hand the code back to the app
 
 
 def authorize_url(user_id: int, app: bool = False) -> str:
@@ -188,13 +188,13 @@ def org_users(q: str | None = None, page: int = 1, per_page: int = 25) -> dict:
 
 # ------------------------------------------------------------------ mobile SDK
 def sdk_user_id(user_id: int) -> str:
-    """The id the iOS app registers with the Sensor Bio SDK. Chosen by the server, so a
+    """The id the Android app registers with the Sensor Bio SDK. Chosen by the server, so a
     phone can't claim someone else's Sensor Bio account."""
     return f"tethered-{user_id}"
 
 
 def mint_sdk_token() -> dict:
-    """Trade the SDK key for a single-use SDK token (valid ~5 min) for the iOS app."""
+    """Trade the SDK key for a single-use SDK token (valid ~5 min) for the Android app."""
     if not cfg.SENSORBIO_SDK_KEY:
         raise SensorBioError("SENSORBIO_SDK_KEY isn't set on this server")
     with httpx.Client(http2=True, timeout=TIMEOUT) as c:

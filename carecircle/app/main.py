@@ -33,7 +33,8 @@ from .admin import router as admin_api
 from .mobility import router as mobility_api
 from .groups import router as groups_api
 from .auth import current_user
-from .config import APP_SCHEME, IOS_APP_ID, REFRESH_MINUTES, TZ, WEB_DIR, demo_mode
+from .config import (ANDROID_CERT_SHA256, ANDROID_PACKAGE, APP_SCHEME, REFRESH_MINUTES, TZ, WEB_DIR,
+                     demo_mode)
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -458,13 +459,15 @@ def sim_reset():
     return seed()
 
 
-# ------------------------------------------------------------------ iOS app links
-@app.get("/.well-known/apple-app-site-association", include_in_schema=False)
-def apple_app_site_association():
-    """Lets https invite links (/join/CODE) open the iOS app. Needs CARECIRCLE_IOS_APP_ID."""
-    if not IOS_APP_ID:
+# ------------------------------------------------------------------ Android app links
+@app.get("/.well-known/assetlinks.json", include_in_schema=False)
+def android_asset_links():
+    """Lets https invite links (/join/CODE) open the Android app. Needs CARECIRCLE_ANDROID_CERT_SHA256."""
+    if not ANDROID_CERT_SHA256:
         raise HTTPException(404)
-    return JSONResponse({"applinks": {"details": [{"appIDs": [IOS_APP_ID], "components": [{"/": "/join/*"}]}]}})
+    return JSONResponse([{"relation": ["delegate_permission/common.handle_all_urls"],
+                          "target": {"namespace": "android_app", "package_name": ANDROID_PACKAGE,
+                                     "sha256_cert_fingerprints": ANDROID_CERT_SHA256}}])
 
 
 @app.get("/join/{code}", include_in_schema=False)

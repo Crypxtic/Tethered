@@ -1,0 +1,68 @@
+{
+ "group": {
+  "id": 1,
+  "name": "Family",
+  "kind": "peer",
+  "created_at": "2026-12-06T05:27:54+00:00"
+ },
+ "me": {
+  "role": "peer",
+  "can_invite": true
+ },
+ "members": [
+  {
+   "user_id": 1,
+   "name": "Ada Lovelace",
+   "role": "peer",
+   "is_self": true,
+   "has_band": true,
+   "tracked": true,
+   "paused": false,
+   "presence": {
+    "status": "offline",
+    "label": "Not wearing band",
+    "emoji": "\ud83d\udd0c"
+   },
+   "bedtime": {
+    "usual_time": "00:30",
+    "source": "personal",
+    "in_window": false,
+    "past": false
+   },
+   "overall": {
+    "state": "steady",
+    "text": "Doing steady"
+   },
+   "signals": [],
+   "last_synced": "2026-12-03T23:59:00-06:00",
+   "stale": false
+  },
+  {
+   "user_id": 2,
+   "name": "Bob",
+   "role": "peer",
+   "is_self": false,
+   "has_band": true,
+   "tracked": true,
+   "paused": false,
+   "presence": {
+    "status": "offline",
+    "label": "Not wearing band",
+    "emoji": "\ud83d\udd0c"
+   },
+   "overall": {
+    "state": "steady",
+    "text": "Doing steady"
+   },
+   "signals": [],
+   "last_synced": "2026-12-03T23:59:00-06:00",
+   "stale": false,
+   "last_nudge_at": "2026-12-06T05:27:54+00:00",
+   "nudge_ideas": [
+    "Thinking of you. Want to catch up?",
+    "How are you really doing?"
+   ],
+   "bedtime_nudge": null
+  }
+ ]
+}

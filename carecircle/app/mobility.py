@@ -1,6 +1,6 @@
 """Shoulder mobility check: API.
 
-Flow (the website drives it; see web/pages/mobility.js):
+Flow (the Android app drives it: android/.../ui/MobilityScreen.kt):
   POST /api/mobility/sessions                 start: pick arm + sensor; get the protocol
   POST /api/mobility/sessions/{id}/zero       arm relaxed at the side, still: store those readings
                                               as the reference ("zeroing")

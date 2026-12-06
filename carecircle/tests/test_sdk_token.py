@@ -1,4 +1,4 @@
-"""SDK token minting for the iOS app: the SDK key stays server-side, the user id is server-chosen."""
+"""SDK token minting for the Android app: the SDK key stays server-side, the user id is server-chosen."""
 import pytest
 from fastapi.testclient import TestClient
 
