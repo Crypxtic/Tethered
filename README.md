@@ -154,7 +154,8 @@ carecircle/
 |---|---|
 | `main` | The website and server, plus battery reminders (charge at 20%, "ready to wear" at 100%) and charging detection |
 | `activefeature` | The shoulder mobility check with buzz cues, the recovery tracker, and imported test datasets |
-| `appfeature`, `IOSappfeature` | Companion mobile apps (`android/`, `ios/`) with Sensor Bio SDK pairing |
+| `appfeature` | The first Android companion app |
+| `IOSappfeature` | Companion mobile apps (`android/`, `ios/`) with Sensor Bio SDK pairing, plus everything on `activefeature`; the apps run the mobility check and buzz the band |
 
 ---
 
@@ -163,7 +164,8 @@ carecircle/
 - **Data is only as fresh as the last sync.** Sensor Bio ended its live REST stream on 30 Sep 2026, so
   "right now" is worked out from the most recent syncs.
 - **The website can't control the band.** Zeroing the sensor is done in software. Buzzing the band needs
-  the companion app to pass the buzz to the SDK; until then the phone vibrates, or beeps where it can't.
+  the companion app open on a phone connected to the band, which passes the buzz to the SDK; without it
+  the phone vibrates, or beeps where it can't. The apps' own mobility check buzzes the band directly.
 - **The mobility check is a wellness measure.** A wrist-worn sensor is usually within 5–10° of a
   clinician's measurement.
 - **Imported raw exports have estimated values.** Steps, sleep times and resting HR/HRV are worked out

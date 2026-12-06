@@ -281,6 +281,7 @@ def test_buzzes_wait_for_the_phone_app(client):
     assert client.post("/api/band/buzz", json={"pattern": "wiggle"}).status_code == 422
     got = client.get("/api/band/commands").json()["commands"]         # the app collects it...
     assert [c["pattern"] for c in got] == ["hold_done"] and got[0]["vibrate_ms"] == [300]
+    assert got[0]["band"] == {"pulse": False, "seconds": 1}
     assert client.get("/api/band/commands").json()["commands"] == []  # ...once
     assert client.post("/api/band/buzz", json={"pattern": "complete"}).json()["band"] is True
     assert client.get("/api/mobility/protocol").json()["band_haptics"] is True
@@ -293,3 +294,17 @@ def test_buzzes_wait_for_the_phone_app(client):
     other.post("/api/auth/signup", json={"name": "Bo", "email": "bo@example.com", "password": "long enough pw"})
     client.post("/api/band/buzz", json={"pattern": "zeroed"})
     assert other.get("/api/band/commands").json()["commands"] == []
+
+
+def test_app_polls_fast_only_while_a_check_runs(client):
+    from app import band_haptics
+    uid = db.q1("SELECT id FROM users")["id"]
+    assert client.get("/api/band/commands").json()["poll_ms"] == band_haptics.POLL_IDLE_MS
+    sid = client.post("/api/mobility/sessions", json={"side": "right", "source": "phone"}).json()["id"]
+    assert client.get("/api/band/commands").json()["poll_ms"] == band_haptics.POLL_BUSY_MS
+    later = band_haptics.utcnow() + band_haptics.timedelta(seconds=band_haptics.BUSY_S + 60)
+    assert band_haptics.poll_ms(uid, later) == band_haptics.POLL_IDLE_MS      # an abandoned check stops counting
+    db.ex("UPDATE mobility_sessions SET status='done' WHERE id=?", sid)
+    assert band_haptics.poll_ms(uid) == band_haptics.POLL_IDLE_MS
+    client.post("/api/band/buzz", json={"pattern": "zeroed"})                  # someone asked for a buzz
+    assert band_haptics.poll_ms(uid) == band_haptics.POLL_BUSY_MS

@@ -53,6 +53,9 @@ Platform differences, by design:
   reconnects to start one.
 - The mobility check reads acceleration in g on iPhone and m/s² on Android; the server only
   compares directions, so results match.
+- Buzzes work the same as on Android (`BandManager.buzz` and `relayBuzzes`, see the Android README).
+  The phone buzzes with the system vibration, and the relay runs only while the app is in the
+  foreground, since iOS stops apps polling in the background.
 
 ## Invite links
 

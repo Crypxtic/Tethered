@@ -351,8 +351,11 @@ data class ActivityItem(
 ) {
     /** Only status changes carry what the app shows ("Why"); other kinds' detail varies. */
     val statusDetail: StatusDetail?
-        get() = if (kind != "status" || detail !is JsonObject) null
-        else runCatching { TetheredJson.decodeFromJsonElement<StatusDetail>(detail) }.getOrNull()
+        get() {
+            val d = detail
+            return if (kind != "status" || d !is JsonObject) null
+            else runCatching { TetheredJson.decodeFromJsonElement<StatusDetail>(d) }.getOrNull()
+        }
 }
 
 @Serializable
@@ -457,7 +460,18 @@ data class MobilityProtocolStep(
     val pose: String,
 )
 
-@Serializable data class MobilityTiming(val setupS: Double, val moveS: Double, val holdS: Double, val returnS: Double)
+@Serializable
+data class MobilityTiming(
+    val setupS: Double,
+    val moveS: Double,
+    val holdS: Double,                    // seconds held still at the far end before the buzz
+    val returnS: Double,
+    val maxMoveS: Double = 20.0,          // give up waiting for the hold after this
+    val zeroS: Double = 3.0,              // seconds held still in the start pose to zero
+)
+
+/** The one exercise: where to start, and what to do while zeroing. */
+@Serializable data class MobilityPose(val title: String, val start: String, val zero: String)
 
 @Serializable
 data class MobilitySession(
@@ -471,6 +485,7 @@ data class MobilitySession(
     val summary: MobilitySummary? = null,
     @SerialName("protocol") val steps: List<MobilityProtocolStep>? = null,   // only on POST /sessions
     val timing: MobilityTiming? = null,
+    val exercise: MobilityPose? = null,
 )
 
 @Serializable
@@ -495,3 +510,19 @@ data class MotionReadings(val t: List<Double>, val x: List<Double>, val y: List<
 
 @Serializable data class MobilityStep(val movement: String, val start: Double, val end: Double)
 @Serializable data class MobilityExercise(val readings: MotionReadings, val steps: List<MobilityStep>)
+
+// ------------------------------------------------------------------ buzzes for the band (/api/band/commands)
+
+/** How the band's motor should buzz: the SDK's hapticMotor only takes whole seconds. */
+@Serializable data class BandBuzz(val pulse: Boolean = false, val seconds: Int = 1)
+
+@Serializable
+data class BandCommand(
+    val id: Int,
+    val kind: String,
+    val pattern: String,                  // zeroed | hold_done | complete
+    val vibrateMs: List<Long> = emptyList(),
+    val band: BandBuzz = BandBuzz(),
+)
+
+@Serializable data class BandCommands(val commands: List<BandCommand>, val pollMs: Long = 5000)

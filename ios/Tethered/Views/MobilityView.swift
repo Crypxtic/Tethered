@@ -2,14 +2,70 @@ import AVFoundation
 import CoreMotion
 import SwiftUI
 
-/// Records the phone's accelerometer (in g, gravity included) with timestamps in ms.
-/// The server only compares directions, so g here and m/s² on Android give the same angles.
+/// "Held still for N seconds": steady readings and the arm not drifting (same rule as the website).
+struct Stillness {
+    let g: Double
+    private var win: [(t: Double, x: Double, y: Double, z: Double)] = []
+    private(set) var since: Double?
+    private var angleAt: Double?
+
+    init(g: Double) { self.g = g }
+
+    mutating func push(t: Double, x: Double, y: Double, z: Double, angle: Double?) {
+        win.append((t, x, y, z))
+        while let first = win.first, t - first.t > 500 { win.removeFirst() }
+        var still = win.count >= 5
+        if still {
+            let n = Double(win.count)
+            for axis in [win.map { $0.x }, win.map { $0.y }, win.map { $0.z }] {
+                let m = axis.reduce(0, +) / n
+                let sd = (axis.reduce(0) { $0 + ($1 - m) * ($1 - m) } / n).squareRoot()
+                if sd > 0.06 * g { still = false }
+            }
+            if abs((x * x + y * y + z * z).squareRoot() / g - 1) > 0.12 { still = false }
+        }
+        if still, since != nil, let angle, let angleAt, abs(angle - angleAt) > 3 { still = false }
+        guard still else { since = nil; angleAt = nil; return }
+        if since == nil { since = t; angleAt = angle }
+    }
+
+    func seconds(now: Double) -> Double { since.map { (now - $0) / 1000 } ?? 0 }
+    mutating func reset() { since = nil; angleAt = nil; win.removeAll() }
+}
+
+/// Live angle from the start pose: smoothed gravity direction against the saved reference.
+struct LiveAngle {
+    private var ref: [Double]?
+    private var lp: [Double]?
+
+    mutating func push(_ x: Double, _ y: Double, _ z: Double) {
+        if let p = lp { lp = [p[0] * 0.85 + x * 0.15, p[1] * 0.85 + y * 0.15, p[2] * 0.85 + z * 0.15] } else { lp = [x, y, z] }
+    }
+    mutating func setRef() { if let lp { ref = Self.unit(lp) } }
+    var angle: Double? {
+        guard let ref, let lp else { return nil }
+        let u = Self.unit(lp)
+        let dot = min(1, max(-1, u[0] * ref[0] + u[1] * ref[1] + u[2] * ref[2]))
+        return acos(dot) * 180 / .pi
+    }
+    private static func unit(_ v: [Double]) -> [Double] {
+        let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).squareRoot()
+        return n > 0 ? v.map { $0 / n } : v
+    }
+}
+
+/// Records the phone's accelerometer (in g, gravity included) with timestamps in ms, from start()
+/// until stop(), and keeps a live angle and stillness reading. The server only compares
+/// directions, so g here and m/s² on Android give the same angles.
 final class MotionRecorder {
     private let manager = CMMotionManager()
     private let queue = OperationQueue()
     private let lock = NSLock()
     private var readings = MotionReadings()
+    private var live = LiveAngle()
+    private var still = Stillness(g: 1.0)
     private var origin: TimeInterval = 0
+    private(set) var running = false
     static let maxSamples = 60_000
 
     var available: Bool { manager.isAccelerometerAvailable }
@@ -17,42 +73,72 @@ final class MotionRecorder {
     /// Time since start() in ms, on the same clock as the samples (seconds since boot).
     func nowMs() -> Double { (ProcessInfo.processInfo.systemUptime - origin) * 1000 }
 
+    var angle: Double? { lock.withLock { live.angle } }
+    func stillSeconds() -> Double { let now = nowMs(); return lock.withLock { still.seconds(now: now) } }
+    var stillSince: Double? { lock.withLock { still.since } }
+    func resetStillness() { lock.withLock { still.reset() } }
+    /// Measure angles from the current position.
+    func setReference() { lock.withLock { live.setRef() } }
+
     func start() {
-        lock.withLock { readings = MotionReadings() }
+        guard !running else { return }
+        running = true
+        lock.withLock { readings = MotionReadings(); live = LiveAngle(); still = Stillness(g: 1.0) }
         origin = ProcessInfo.processInfo.systemUptime
         manager.accelerometerUpdateInterval = 1.0 / 50   // ~50 Hz
         manager.startAccelerometerUpdates(to: queue) { [weak self] data, _ in
             guard let self, let data else { return }
             let ms = (data.timestamp - self.origin) * 1000
             guard ms >= 0 else { return }
+            let (x, y, z) = (data.acceleration.x, data.acceleration.y, data.acceleration.z)
             self.lock.withLock {
+                self.live.push(x, y, z)
+                self.still.push(t: ms, x: x, y: y, z: z, angle: self.live.angle)
                 guard self.readings.t.count < Self.maxSamples else { return }
                 self.readings.t.append(ms)
-                self.readings.x.append(data.acceleration.x)
-                self.readings.y.append(data.acceleration.y)
-                self.readings.z.append(data.acceleration.z)
+                self.readings.x.append(x)
+                self.readings.y.append(y)
+                self.readings.z.append(z)
             }
         }
     }
 
-    @discardableResult
-    func stop() -> MotionReadings {
+    func stop() {
         manager.stopAccelerometerUpdates()
-        return lock.withLock { readings }
+        running = false
+    }
+
+    /// The readings recorded between two times (ms since start).
+    func slice(from: Double, to: Double) -> MotionReadings {
+        lock.withLock {
+            var out = MotionReadings()
+            for i in readings.t.indices where readings.t[i] >= from && readings.t[i] <= to {
+                out.t.append(readings.t[i]); out.x.append(readings.x[i]); out.y.append(readings.y[i]); out.z.append(readings.z[i])
+            }
+            return out
+        }
     }
 }
 
-/// Shoulder mobility check: hold the phone in the hand of the arm being checked (screen facing out,
-/// like a band on the wrist), zero it with the arm relaxed, then do five guided movements. The
-/// server turns the readings into angles and compares them with typical ranges.
+private let backToStart = "Slowly come back to the start: forearm pointing up."
+private let zeroDefault = "Lie in the start position, forearm pointing straight up. Relax and keep still."
+
+/// Shoulder mobility check, lying shoulder rotation: lie on your back, upper arm out to the side,
+/// elbow bent 90° with the forearm pointing up, phone held in that hand. Zero when still, then
+/// rotate toward the legs and toward the head. The band (if connected) and the phone buzz when the
+/// start is saved, when each rotation has been held still long enough, and at the end. The server
+/// turns the readings into angles and compares them with healthy adult ranges.
 struct MobilityView: View {
     @Environment(AppModel.self) private var app
+    @EnvironmentObject private var band: BandManager
     @Environment(\.dismiss) private var dismiss
 
     private enum Stage: Equatable {
         case history, setup
-        case zeroing(secondsLeft: Int, recording: Bool)
-        case exercising(index: Int, phase: String, instruction: String, progress: Double)
+        case zeroing(waitingLong: Bool)
+        case zeroFailed(String)
+        case ready
+        case exercising(index: Int, phase: String, instruction: String, progress: Double?, angle: Double?)
         case uploading
         case done
     }
@@ -76,19 +162,37 @@ struct MobilityView: View {
             switch stage {
             case .history: historyView
             case .setup: setupView
-            case .zeroing(let left, let recording):
-                Section("Zeroing") {
-                    Text(recording ? "Keep still… \(left)" : "Let your arm hang relaxed at your side").font(.title2.bold())
-                    Muted("This is the starting point every movement is measured from.")
+            case .zeroing(let waitingLong):
+                Section("Zeroing the sensor") {
+                    Text(session?.exercise?.zero ?? zeroDefault).font(.headline)
+                    Muted(waitingLong ? "Still waiting for you to keep still… Relax your arm and let it rest." : "Wait for the buzz.")
+                    ProgressView()
                     Button("Stop", role: .destructive) { cancel() }
                 }
-            case .exercising(let index, let phase, let instruction, let progress):
+            case .zeroFailed(let message):
+                Section("Let's try that again") {
+                    Text(message).foregroundStyle(.red)
+                    Button("Zero again") { if let session { zero(session) } }.bold()
+                    Button("Stop", role: .destructive) { cancel() }
+                }
+            case .ready:
+                Section("Zeroed ✓") {
+                    Text("Your starting position is saved. Every movement is measured from here.")
+                    Text("Next: two slow rotations. After each one, hold still until you feel the buzz, then come back to the start.")
+                    Button("I'm ready") { if let session { workout(session) } }.bold()
+                    Button("Zero again") { if let session { zero(session) } }
+                }
+            case .exercising(let index, let phase, let instruction, let progress, let angle):
                 let steps = session?.steps ?? []
-                Section("Movement \(index + 1) of \(steps.count)") {
+                Section("Rotation \(index + 1) of \(steps.count)") {
                     if index < steps.count { Text(steps[index].title).font(.title2.bold()) }
                     Text(phase.uppercased()).font(.caption.bold()).foregroundStyle(.tint)
                     Text(instruction).font(.headline)
-                    ProgressView(value: progress)
+                    HStack(alignment: .lastTextBaseline) {
+                        Text(angle.map { "\(Int($0.rounded()))°" } ?? "–").font(.largeTitle.bold()).monospacedDigit()
+                        Muted("approximate, live")
+                    }
+                    if let progress { ProgressView(value: min(progress, 1)) } else { Muted("Hold still at the end until you feel the buzz.") }
                     Button("Stop", role: .destructive) { cancel() }
                 }
             case .uploading:
@@ -127,8 +231,8 @@ struct MobilityView: View {
 
     @ViewBuilder private var historyView: some View {
         Section {
-            Text("How far does each arm move?").font(.headline)
-            Muted("Five guided movements, about two minutes. Your phone's motion sensor measures each one and compares it with typical ranges. This is a wellness check, not a diagnosis.")
+            Text("How far does your shoulder rotate?").font(.headline)
+            Muted("Two slow rotations lying on your back, about a minute. Your phone's motion sensor measures each one and compares it with healthy adult ranges. This is a wellness check, not a diagnosis.")
             Button("Start a check") { error = nil; stage = .setup }.bold()
         }
         Section("Past checks") {
@@ -148,7 +252,9 @@ struct MobilityView: View {
                 Text("Right").tag("right")
             }
             .pickerStyle(.segmented)
-            Muted("Hold the phone firmly in your \(side) hand, screen facing away from your body, like a band on your wrist. Stand with space around you.")
+            Muted("Lie on your back. Move your \(side) upper arm out to the side at shoulder height, resting on the floor, and bend your elbow to 90° so your forearm points straight up. Hold the phone firmly in your \(side) hand.")
+            Muted(band.connected ? "Your band buzzes at each cue, and so does the phone."
+                  : "The phone vibrates at each cue. Connect your band on the Band tab to feel it on your wrist too.")
             Toggle(isOn: $speak) {
                 VStack(alignment: .leading) { Text("Spoken instructions"); Muted("So you don't need to look at the screen.") }
             }
@@ -179,12 +285,105 @@ struct MobilityView: View {
     private func begin() {
         error = nil
         guard recorder.available else { error = "This phone has no motion sensor."; return }
-        job = Task {
+        Task {
             do {
                 let s: MobilitySession = try await app.api.post("/api/mobility/sessions",
                     body: MobilityStart(side: side, source: practice ? "practice" : "phone"))
                 session = s
-                try await perform(s)
+                zero(s)
+            } catch {
+                self.error = errorMessage(error)
+            }
+        }
+    }
+
+    /// Runs a timed phase, reporting progress 0...1 every 100 ms.
+    private func timed(_ seconds: Double, _ show: (Double) -> Void) async throws {
+        let began = recorder.nowMs()
+        while true {
+            let p = (recorder.nowMs() - began) / (seconds * 1000)
+            if p >= 1 { break }
+            show(p)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// Zero: wait for real stillness in the start pose, buzz, then save it on the server.
+    private func zero(_ s: MobilitySession) {
+        job?.cancel()
+        job = Task {
+            guard let timing = s.timing else { return }
+            do {
+                recorder.start()
+                recorder.resetStillness()
+                stage = .zeroing(waitingLong: false)
+                say(s.exercise?.zero ?? zeroDefault)
+                let began = recorder.nowMs()
+                while recorder.stillSeconds() < timing.zeroS {
+                    if recorder.nowMs() - began > 10_000 { stage = .zeroing(waitingLong: true) }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                let now = recorder.nowMs()
+                let readings = recorder.slice(from: recorder.stillSince ?? now - timing.zeroS * 1000, to: now)   // just the still part
+                band.buzz("zeroed")
+                say("Zeroed.")
+                let _: MobilitySession = try await app.api.post("/api/mobility/sessions/\(s.id)/zero", body: readings)
+                recorder.setReference()
+                stage = .ready
+            } catch is CancellationError {
+            } catch {
+                stage = .zeroFailed(errorMessage(error))
+            }
+        }
+    }
+
+    /// The guided rotations: get into position, move and hold still until the buzz, come back.
+    private func workout(_ s: MobilitySession) {
+        job?.cancel()
+        job = Task {
+            guard let timing = s.timing else { return }
+            let steps = s.steps ?? []
+            do {
+                let begin = recorder.nowMs()
+                var marks: [MobilityStep] = []
+                for (i, step) in steps.enumerated() {
+                    let start = recorder.nowMs()
+                    say("\(step.title). \(step.setup)")
+                    try await timed(timing.setupS) { p in
+                        stage = .exercising(index: i, phase: "Get into position", instruction: step.setup, progress: p, angle: nil)
+                    }
+                    recorder.setReference()                     // measured from this start pose
+
+                    say(step.instruction)
+                    recorder.resetStillness()
+                    let began = recorder.nowMs()
+                    var timedOut = false
+                    while true {
+                        let a = recorder.angle
+                        stage = .exercising(index: i, phase: "Move, then hold still", instruction: step.instruction, progress: nil, angle: a)
+                        if let a, a >= 10, recorder.stillSeconds() >= timing.holdS { break }
+                        if recorder.nowMs() - began > timing.maxMoveS * 1000 { timedOut = true; break }
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    band.buzz("hold_done")
+
+                    let back = timedOut ? "Time's up for this one. \(backToStart)" : backToStart
+                    say(back)
+                    try await timed(timing.returnS) { p in
+                        stage = .exercising(index: i, phase: "Return", instruction: back, progress: p, angle: recorder.angle)
+                    }
+                    marks.append(MobilityStep(movement: step.movement, start: start, end: recorder.nowMs()))
+                }
+                let readings = recorder.slice(from: begin, to: recorder.nowMs())
+                recorder.stop()
+                band.buzz("complete")
+                stage = .uploading
+                say("All done. Working out your results.")
+                let done: MobilitySession = try await app.api.post("/api/mobility/sessions/\(s.id)/readings",
+                                                                   body: MobilityExercise(readings: readings, steps: marks))
+                result = done
+                stage = .done
+                await loadHistory()
             } catch is CancellationError {
                 recorder.stop()
             } catch {
@@ -193,56 +392,6 @@ struct MobilityView: View {
                 stage = .setup
             }
         }
-    }
-
-    /// Zero (3 s still), then the guided movements, recording the whole way through.
-    private func perform(_ s: MobilitySession) async throws {
-        guard let timing = s.timing else { return }
-        let steps = s.steps ?? []
-        // zero
-        stage = .zeroing(secondsLeft: 3, recording: false)
-        say("Let your arm hang relaxed at your side, holding the phone. Keep still.")
-        try await Task.sleep(for: .seconds(4))
-        recorder.start()
-        for left in stride(from: 3, through: 1, by: -1) {
-            stage = .zeroing(secondsLeft: left, recording: true)
-            try await Task.sleep(for: .seconds(1))
-        }
-        let zero = recorder.stop()
-        let _: MobilitySession = try await app.api.post("/api/mobility/sessions/\(s.id)/zero", body: zero)
-        say("Zeroed.")
-        try await Task.sleep(for: .seconds(1))
-
-        // movements
-        recorder.start()
-        var marks: [MobilityStep] = []
-        for (i, step) in steps.enumerated() {
-            let start = recorder.nowMs()
-            func phase(_ name: String, _ text: String, _ seconds: Double) async throws {
-                say(text)
-                let total = Int(seconds * 1000)
-                var elapsed = 0
-                while elapsed < total {
-                    stage = .exercising(index: i, phase: name, instruction: text, progress: Double(elapsed) / Double(total))
-                    try await Task.sleep(for: .milliseconds(100))
-                    elapsed += 100
-                }
-            }
-            try await phase("Get ready", "\(step.title). \(step.setup)", timing.setupS)
-            try await phase("Move", step.instruction, timing.moveS)
-            try await phase("Hold", step.hold, timing.holdS)
-            try await phase("Return", "Back to the start, and relax.", timing.returnS)
-            marks.append(MobilityStep(movement: step.movement, start: start, end: recorder.nowMs()))
-            try await Task.sleep(for: .seconds(1))
-        }
-        let readings = recorder.stop()
-        stage = .uploading
-        say("All done. Working out your results.")
-        let done: MobilitySession = try await app.api.post("/api/mobility/sessions/\(s.id)/readings",
-                                                           body: MobilityExercise(readings: readings, steps: marks))
-        result = done
-        stage = .done
-        await loadHistory()
     }
 
     private func loadHistory() async {

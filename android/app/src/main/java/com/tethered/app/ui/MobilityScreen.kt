@@ -63,39 +63,109 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
-/** Records the phone's accelerometer (m/s², gravity included) with timestamps in ms. */
+/** "Held still for N seconds": steady readings and the arm not drifting (same rule as the website). */
+private class Stillness(private val g: Double) {
+    private val win = ArrayDeque<DoubleArray>()
+    private var since: Double? = null
+    private var angleAt: Double? = null
+
+    fun push(t: Double, x: Double, y: Double, z: Double, angle: Double?) {
+        win.addLast(doubleArrayOf(t, x, y, z))
+        while (win.isNotEmpty() && t - win.first()[0] > 500) win.removeFirst()
+        var still = win.size >= 5
+        if (still) {
+            for (k in 1..3) {
+                val m = win.sumOf { it[k] } / win.size
+                val sd = sqrt(win.sumOf { (it[k] - m) * (it[k] - m) } / win.size)
+                if (sd > 0.06 * g) still = false
+            }
+            if (abs(sqrt(x * x + y * y + z * z) / g - 1) > 0.12) still = false
+        }
+        val at = angleAt
+        if (still && since != null && angle != null && at != null && abs(angle - at) > 3) still = false
+        if (!still) { since = null; angleAt = null; return }
+        if (since == null) { since = t; angleAt = angle }
+    }
+
+    fun seconds(now: Double): Double = since?.let { (now - it) / 1000 } ?: 0.0
+    fun since(): Double? = since
+    fun reset() { since = null; angleAt = null; win.clear() }
+}
+
+/** Live angle from the start pose: smoothed gravity direction against the saved reference. */
+private class LiveAngle {
+    private var ref: DoubleArray? = null
+    private var lp: DoubleArray? = null
+
+    fun push(x: Double, y: Double, z: Double) {
+        lp = lp?.let { doubleArrayOf(it[0] * 0.85 + x * 0.15, it[1] * 0.85 + y * 0.15, it[2] * 0.85 + z * 0.15) } ?: doubleArrayOf(x, y, z)
+    }
+    fun setRef() { lp?.let { ref = unit(it) } }
+    fun angle(): Double? {
+        val r = ref ?: return null
+        val u = unit(lp ?: return null)
+        val dot = (u[0] * r[0] + u[1] * r[1] + u[2] * r[2]).coerceIn(-1.0, 1.0)
+        return Math.toDegrees(acos(dot))
+    }
+    private fun unit(v: DoubleArray): DoubleArray {
+        val n = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).takeIf { it > 0 } ?: 1.0
+        return doubleArrayOf(v[0] / n, v[1] / n, v[2] / n)
+    }
+}
+
+/**
+ * Records the phone's accelerometer (m/s², gravity included) with timestamps in ms, from start()
+ * until stop(), and keeps a live angle and stillness reading. Events arrive on the main thread.
+ */
 private class MotionRecorder(context: Context) : SensorEventListener {
     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val sensor: Sensor? = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     val available get() = sensor != null
+    val live = LiveAngle()
+    val still = Stillness(SensorManager.GRAVITY_EARTH.toDouble())
     private val t = ArrayList<Double>()
     private val x = ArrayList<Double>()
     private val y = ArrayList<Double>()
     private val z = ArrayList<Double>()
     private var origin = 0L
+    private var running = false
 
     /** Time since start() in ms, on the same clock as the samples. */
     fun nowMs(): Double = (SystemClock.elapsedRealtimeNanos() - origin) / 1e6
 
     fun start() {
+        if (running) return
         synchronized(this) { t.clear(); x.clear(); y.clear(); z.clear() }
         origin = SystemClock.elapsedRealtimeNanos()
         sensor?.let { manager.registerListener(this, it, 20_000) }   // ~50 Hz
+        running = true
     }
 
-    fun stop(): MotionReadings {
+    fun stop() {
         manager.unregisterListener(this)
-        synchronized(this) { return MotionReadings(t.toList(), x.toList(), y.toList(), z.toList()) }
+        running = false
+    }
+
+    /** The readings recorded between two times (ms since start). */
+    fun slice(from: Double, to: Double): MotionReadings = synchronized(this) {
+        val keep = t.indices.filter { t[it] in from..to }
+        MotionReadings(keep.map { t[it] }, keep.map { x[it] }, keep.map { y[it] }, keep.map { z[it] })
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         val ms = (event.timestamp - origin) / 1e6
         if (ms < 0) return
+        val (ax, ay, az) = Triple(event.values[0].toDouble(), event.values[1].toDouble(), event.values[2].toDouble())
+        live.push(ax, ay, az)
+        still.push(ms, ax, ay, az, live.angle())
         synchronized(this) {
             if (t.size >= MAX_SAMPLES) return
-            t += ms; x += event.values[0].toDouble(); y += event.values[1].toDouble(); z += event.values[2].toDouble()
+            t += ms; x += ax; y += ay; z += az
         }
     }
 
@@ -107,21 +177,31 @@ private class MotionRecorder(context: Context) : SensorEventListener {
 private sealed interface Stage {
     data object History : Stage
     data object Setup : Stage
-    data class Zeroing(val session: MobilitySession, val secondsLeft: Int, val recording: Boolean) : Stage
-    data class Exercising(val session: MobilitySession, val index: Int, val phase: String, val instruction: String, val progress: Float) : Stage
+    data class Zeroing(val session: MobilitySession, val waitingLong: Boolean) : Stage
+    data class ZeroFailed(val session: MobilitySession, val message: String) : Stage
+    data class Ready(val session: MobilitySession) : Stage
+    data class Exercising(
+        val session: MobilitySession, val index: Int, val phase: String, val instruction: String,
+        val progress: Float?, val angle: Double?,
+    ) : Stage
     data object Uploading : Stage
     data class Done(val session: MobilitySession) : Stage
 }
 
+private const val UP = "Slowly come back to the start: forearm pointing up."
+
 /**
- * Shoulder mobility check: hold the phone in the hand of the arm being checked (screen facing out,
- * like a band on the wrist), zero it with the arm relaxed, then do five guided movements. The
- * server turns the readings into angles and compares them with typical ranges.
+ * Shoulder mobility check, lying shoulder rotation: lie on your back, upper arm out to the side,
+ * elbow bent 90° with the forearm pointing up, phone held in that hand. Zero when still, then
+ * rotate toward the legs and toward the head. The band (if connected) and the phone buzz when
+ * the start is saved, when each rotation has been held still long enough, and at the end. The
+ * server turns the readings into angles and compares them with healthy adult ranges.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MobilityScreen(onBack: () -> Unit) {
     val app = LocalApp.current
+    val band = LocalBand.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recorder = remember { MotionRecorder(context) }
@@ -159,49 +239,83 @@ fun MobilityScreen(onBack: () -> Unit) {
     }
     BackHandler(enabled = stage != Stage.History) { cancel() }
 
-    /** Zero (3 s still), then the guided movements, recording the whole way through. */
-    fun perform(session: MobilitySession) {
-        job = scope.launch {
-            try {
-                val timing = session.timing ?: return@launch
-                val steps = session.steps.orEmpty()
-                // zero
-                stage = Stage.Zeroing(session, 3, recording = false)
-                say("Let your arm hang relaxed at your side, holding the phone. Keep still.")
-                delay(4_000)
-                recorder.start()
-                for (s in 3 downTo 1) {
-                    stage = Stage.Zeroing(session, s, recording = true)
-                    delay(1_000)
-                }
-                val zero = recorder.stop()
-                app.api.post<MotionReadings, MobilitySession>("/api/mobility/sessions/${session.id}/zero", zero)
-                say("Zeroed.")
-                delay(1_000)
+    /** Runs a timed phase, reporting progress 0..1 every 100 ms. */
+    suspend fun timed(seconds: Double, show: (Float) -> Unit) {
+        val began = recorder.nowMs()
+        while (true) {
+            val p = ((recorder.nowMs() - began) / (seconds * 1000)).toFloat()
+            if (p >= 1f) break
+            show(p)
+            delay(100)
+        }
+    }
 
-                // movements
+    /** Zero: wait for real stillness in the start pose, buzz, then save it on the server. */
+    fun zero(session: MobilitySession) {
+        job?.cancel()
+        job = scope.launch {
+            val timing = session.timing ?: return@launch
+            try {
                 recorder.start()
+                recorder.still.reset()
+                stage = Stage.Zeroing(session, waitingLong = false)
+                say(session.exercise?.zero ?: "Lie in the start position, forearm pointing straight up. Relax and keep still.")
+                val began = recorder.nowMs()
+                while (recorder.still.seconds(recorder.nowMs()) < timing.zeroS) {
+                    if (recorder.nowMs() - began > 10_000) stage = Stage.Zeroing(session, waitingLong = true)
+                    delay(100)
+                }
+                val now = recorder.nowMs()
+                val from = recorder.still.since() ?: (now - timing.zeroS * 1000)
+                val readings = recorder.slice(from, now)            // just the still part
+                band.buzz("zeroed")
+                say("Zeroed.")
+                app.api.post<MotionReadings, MobilitySession>("/api/mobility/sessions/${session.id}/zero", readings)
+                recorder.live.setRef()
+                stage = Stage.Ready(session)
+            } catch (e: ApiException) {
+                stage = Stage.ZeroFailed(session, e.message)
+            }
+        }
+    }
+
+    /** The guided rotations: get into position, move and hold still until the buzz, come back. */
+    fun workout(session: MobilitySession) {
+        job?.cancel()
+        job = scope.launch {
+            val timing = session.timing ?: return@launch
+            val steps = session.steps.orEmpty()
+            try {
+                val begin = recorder.nowMs()
                 val marks = mutableListOf<MobilityStep>()
                 for ((i, step) in steps.withIndex()) {
                     val start = recorder.nowMs()
-                    suspend fun phase(name: String, text: String, seconds: Double) {
-                        say(text)
-                        val total = (seconds * 1000).toLong()
-                        var elapsed = 0L
-                        while (elapsed < total) {
-                            stage = Stage.Exercising(session, i, name, text, elapsed / total.toFloat())
-                            delay(100)
-                            elapsed += 100
-                        }
+                    say("${step.title}. ${step.setup}")
+                    timed(timing.setupS) { p -> stage = Stage.Exercising(session, i, "Get into position", step.setup, p, null) }
+                    recorder.live.setRef()                        // measured from this start pose
+
+                    say(step.instruction)
+                    recorder.still.reset()
+                    val began = recorder.nowMs()
+                    var timedOut = false
+                    while (true) {
+                        val now = recorder.nowMs()
+                        val a = recorder.live.angle()
+                        stage = Stage.Exercising(session, i, "Move, then hold still", step.instruction, null, a)
+                        if (a != null && a >= 10 && recorder.still.seconds(now) >= timing.holdS) break
+                        if (now - began > timing.maxMoveS * 1000) { timedOut = true; break }
+                        delay(100)
                     }
-                    phase("Get ready", "${step.title}. ${step.setup}", timing.setupS)
-                    phase("Move", step.instruction, timing.moveS)
-                    phase("Hold", step.hold, timing.holdS)
-                    phase("Return", "Back to the start, and relax.", timing.returnS)
+                    band.buzz("hold_done")
+
+                    val back = if (timedOut) "Time's up for this one. $UP" else UP
+                    say(back)
+                    timed(timing.returnS) { p -> stage = Stage.Exercising(session, i, "Return", back, p, recorder.live.angle()) }
                     marks += MobilityStep(step.movement, start, recorder.nowMs())
-                    delay(1_000)
                 }
-                val readings = recorder.stop()
+                val readings = recorder.slice(begin, recorder.nowMs())
+                recorder.stop()
+                band.buzz("complete")
                 stage = Stage.Uploading
                 say("All done. Working out your results.")
                 val done = app.api.post<MobilityExercise, MobilitySession>(
@@ -223,7 +337,7 @@ fun MobilityScreen(onBack: () -> Unit) {
             try {
                 val session = app.api.post<MobilityStart, MobilitySession>("/api/mobility/sessions",
                     MobilityStart(side, if (practice) "practice" else "phone"))
-                perform(session)
+                zero(session)
             } catch (e: ApiException) {
                 error = e.message
             }
@@ -239,8 +353,8 @@ fun MobilityScreen(onBack: () -> Unit) {
             when (val s = stage) {
                 Stage.History -> {
                     SectionCard {
-                        Text("How far does each arm move?", style = MaterialTheme.typography.titleMedium)
-                        Muted("Five guided movements, about two minutes. Your phone's motion sensor measures each one and compares it with typical ranges. This is a wellness check, not a diagnosis.")
+                        Text("How far does your shoulder rotate?", style = MaterialTheme.typography.titleMedium)
+                        Muted("Two slow rotations lying on your back, about a minute. Your phone's motion sensor measures each one and compares it with healthy adult ranges. This is a wellness check, not a diagnosis.")
                         Button({ error = null; stage = Stage.Setup }) { Text("Start a check") }
                     }
                     SectionCard("Past checks") {
@@ -261,7 +375,9 @@ fun MobilityScreen(onBack: () -> Unit) {
                         SegmentedButton(side == "left", { side = "left" }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Left") }
                         SegmentedButton(side == "right", { side = "right" }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Right") }
                     }
-                    Muted("Hold the phone firmly in your ${side} hand, screen facing away from your body, like a band on your wrist. Stand with space around you.")
+                    Muted("Lie on your back. Move your $side upper arm out to the side at shoulder height, resting on the floor, and bend your elbow to 90° so your forearm points straight up. Hold the phone firmly in your $side hand.")
+                    Muted(if (band.connected) "Your band buzzes at each cue, and so does the phone."
+                          else "The phone vibrates at each cue. Connect your band on the Band tab to feel it on your wrist too.")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text("Spoken instructions"); Muted("So you don't need to look at the screen.") }
                         Switch(speak, { speak = it })
@@ -275,20 +391,41 @@ fun MobilityScreen(onBack: () -> Unit) {
                         TextButton({ stage = Stage.History }) { Text("Cancel") }
                     }
                 }
-                is Stage.Zeroing -> SectionCard("Zeroing") {
-                    Text(if (s.recording) "Keep still… ${s.secondsLeft}" else "Let your arm hang relaxed at your side",
-                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Muted("This is the starting point every movement is measured from.")
+                is Stage.Zeroing -> SectionCard("Zeroing the sensor") {
+                    Text(s.session.exercise?.zero ?: "Lie in the start position, forearm pointing straight up. Relax and keep still.",
+                        style = MaterialTheme.typography.titleMedium)
+                    Muted(if (s.waitingLong) "Still waiting for you to keep still… Relax your arm and let it rest." else "Wait for the buzz.")
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                     OutlinedButton({ cancel() }) { Text("Stop") }
+                }
+                is Stage.ZeroFailed -> SectionCard("Let's try that again") {
+                    Text(s.message, color = MaterialTheme.colorScheme.error)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ zero(s.session) }) { Text("Zero again") }
+                        TextButton({ cancel() }) { Text("Stop") }
+                    }
+                }
+                is Stage.Ready -> SectionCard("Zeroed ✓") {
+                    Text("Your starting position is saved. Every movement is measured from here.")
+                    Text("Next: two slow rotations. After each one, hold still until you feel the buzz, then come back to the start.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ workout(s.session) }) { Text("I'm ready") }
+                        OutlinedButton({ zero(s.session) }) { Text("Zero again") }
+                    }
                 }
                 is Stage.Exercising -> {
                     val steps = s.session.steps.orEmpty()
                     val step = steps[s.index]
-                    SectionCard("Movement ${s.index + 1} of ${steps.size}") {
+                    SectionCard("Rotation ${s.index + 1} of ${steps.size}") {
                         Text(step.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(s.phase.uppercase(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                         Text(s.instruction, style = MaterialTheme.typography.titleMedium)
-                        LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(s.angle?.let { "${it.roundToInt()}°" } ?: "–", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            Muted("approximate, live")
+                        }
+                        s.progress?.let { p -> LinearProgressIndicator({ p }, Modifier.fillMaxWidth()) }
+                            ?: Muted("Hold still at the end until you feel the buzz.")
                         OutlinedButton({ cancel() }) { Text("Stop") }
                     }
                 }

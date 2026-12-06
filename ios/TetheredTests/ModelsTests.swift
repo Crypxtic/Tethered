@@ -95,14 +95,24 @@ final class ModelsTests: XCTestCase {
 
     func testMobility() throws {
         let start = try decode(MobilitySession.self, "mobility_start")
-        XCTAssertEqual(start.steps?.count, 5)
+        XCTAssertEqual(start.steps?.map(\.movement), ["internal_rotation", "external_rotation"])
         XCTAssertEqual(start.timing?.setupS, 3)
+        XCTAssertEqual(start.timing?.maxMoveS, 20)
+        XCTAssertEqual(start.timing?.zeroS, 3)
+        XCTAssertFalse(try XCTUnwrap(start.exercise).zero.isEmpty)
         XCTAssertTrue((start.steps ?? []).allSatisfy { !$0.instruction.isEmpty })     // "do" in the JSON
         let done = try decode(MobilitySession.self, "mobility_done")
         XCTAssertEqual(done.status, "done")
         XCTAssertNotNil(done.summary)
-        XCTAssertTrue((done.results ?? []).contains { $0.movement == "flexion" && $0.angle != nil })
+        XCTAssertTrue((done.results ?? []).contains { $0.movement == "external_rotation" && $0.angle != nil })
         XCTAssertEqual(try decode([MobilitySession].self, "mobility_history").count, 1)
+    }
+
+    func testBandCommands() throws {
+        let got = try decode(BandCommands.self, "band_commands")
+        XCTAssertEqual(got.pollMs, 1000)                                  // a check is running: poll every second
+        XCTAssertEqual(got.commands.map(\.pattern), ["hold_done"])
+        XCTAssertEqual(got.commands.first?.band, BandBuzz(pulse: false, seconds: 1))
     }
 
     func testRequestBodiesAreSnakeCase() throws {

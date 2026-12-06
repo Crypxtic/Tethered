@@ -107,14 +107,24 @@ class ModelsTest {
 
     @Test fun mobility() {
         val start = decode<MobilitySession>("mobility_start")
-        assertEquals(5, start.steps?.size)
+        assertEquals(listOf("internal_rotation", "external_rotation"), start.steps?.map { it.movement })
         assertEquals(3.0, start.timing!!.setupS, 0.0)
+        assertEquals(20.0, start.timing!!.maxMoveS, 0.0)
+        assertEquals(3.0, start.timing!!.zeroS, 0.0)
+        assertTrue(start.exercise!!.zero.isNotBlank())
         assertTrue(start.steps!!.all { it.instruction.isNotBlank() })   // "do" in the JSON
         val done = decode<MobilitySession>("mobility_done")
         assertEquals("done", done.status)
         assertNotNull(done.summary)
-        assertTrue(done.results!!.any { it.movement == "flexion" && it.angle != null })
+        assertTrue(done.results!!.any { it.movement == "external_rotation" && it.angle != null })
         assertEquals(1, decode<List<MobilitySession>>("mobility_history").size)
+    }
+
+    @Test fun bandCommands() {
+        val got = decode<BandCommands>("band_commands")
+        assertEquals(1000L, got.pollMs)                                   // a check is running: poll every second
+        assertEquals(listOf("hold_done"), got.commands.map { it.pattern })
+        assertEquals(BandBuzz(pulse = false, seconds = 1), got.commands[0].band)
     }
 
     @Test fun requestBodiesAreSnakeCase() {

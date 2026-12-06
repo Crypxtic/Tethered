@@ -5,9 +5,10 @@ device commands; only the native SDK can talk to the band (including its haptic
 motor), and only from a phone app connected to it over Bluetooth. So:
 
   website  POST /api/band/buzz {"pattern": "hold_done"}      queue a buzz
-  app      GET  /api/band/commands                           take the waiting buzzes (poll ~1 s
-                                                             while a check is running), then
-                                                             call the SDK's haptic command
+  app      GET  /api/band/commands                           take the waiting buzzes, then call the
+                                                             SDK's haptic command; poll again after
+                                                             `poll_ms` (1 s while a check is running,
+                                                             5 s otherwise)
 
 A buzz is only worth anything right away, so one that's still waiting after a few
 seconds is dropped. The website also vibrates the phone itself (or beeps where it
@@ -32,8 +33,18 @@ PATTERNS = {
     "hold_done": [300],                    # held still long enough: come back to the start
     "complete": [400, 150, 400, 150, 400],  # the whole routine is done
 }
+# the same buzzes for the band's motor, which only takes whole seconds:
+# SDK hapticMotor(pulse, intensity, seconds); the apps choose the intensity
+BAND = {
+    "zeroed": {"pulse": False, "seconds": 1},
+    "hold_done": {"pulse": False, "seconds": 1},
+    "complete": {"pulse": True, "seconds": 2},
+}
 EXPIRE_S = 8
 APP_SEEN_S = 60
+POLL_BUSY_MS = 1000           # a mobility check is running, or a buzz was just asked for
+POLL_IDLE_MS = 5000           # still well inside EXPIRE_S, so a first buzz isn't missed
+BUSY_S = 15 * 60              # how long an unfinished check counts as running
 
 
 class BuzzIn(BaseModel):
@@ -65,7 +76,17 @@ def take(user_id: int, now: datetime | None = None) -> list[dict]:
         db.ex(f"UPDATE band_commands SET delivered_at=? WHERE id IN ({','.join('?' * len(rows))})",
               iso(now), *[r["id"] for r in rows])
     return [{"id": r["id"], "kind": r["kind"], "pattern": r["pattern"], "vibrate_ms": PATTERNS[r["pattern"]],
-             "created_at": r["created_at"]} for r in rows]
+             "band": BAND[r["pattern"]], "created_at": r["created_at"]} for r in rows]
+
+
+def poll_ms(user_id: int, now: datetime | None = None) -> int:
+    """Poll fast only while a buzz is likely: a check under way, or a buzz just asked for."""
+    now = now or utcnow()
+    busy = db.q1("""SELECT 1 FROM mobility_sessions WHERE user_id=? AND status IN ('started','zeroed')
+                    AND created_at>=?""", user_id, iso(now - timedelta(seconds=BUSY_S)))
+    busy = busy or db.q1("SELECT 1 FROM band_commands WHERE user_id=? AND created_at>=?",
+                         user_id, iso(now - timedelta(seconds=120)))
+    return POLL_BUSY_MS if busy else POLL_IDLE_MS
 
 
 @router.post("/buzz")
@@ -77,5 +98,5 @@ def buzz(body: BuzzIn, user=Depends(current_user)):
 @router.get("/commands")
 def commands(user=Depends(current_user)):
     """For the phone app: buzzes waiting to go to the band. Each is handed out once."""
-    return {"commands": take(user["id"]), "poll_ms": 1000}
+    return {"commands": take(user["id"]), "poll_ms": poll_ms(user["id"])}
 

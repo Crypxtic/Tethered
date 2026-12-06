@@ -1,3 +1,4 @@
+import AudioToolbox
 import Combine
 import Foundation
 import SensorBioSDK
@@ -45,6 +46,10 @@ final class BandManager: ObservableObject {
 
     private var bag = Set<AnyCancellable>()
     private static let maxSamples = 120
+    /// hapticMotor's intensity. The 4.3.1 docs don't give its range (it goes to the band as one
+    /// byte); turn it down if the buzz is too strong.
+    private static let buzzIntensity = 100
+    private static let idlePollMs = 5_000
 
     /// Call once at launch, before anything else touches the SDK.
     nonisolated static func configureSDK() {
@@ -173,6 +178,64 @@ final class BandManager: ObservableObject {
     func syncNow() {
         guard !syncing else { return }
         reconnect()
+    }
+
+    // MARK: buzzes
+
+    /// A mobility-check cue: buzzes the band if it's connected, and the phone too (it's in the
+    /// person's hand during the app's own check). `pattern` is zeroed | hold_done | complete.
+    func buzz(_ pattern: String) {
+        let cue = Self.cue(pattern)
+        Self.vibratePhone(times: cue.phoneBuzzes)
+        Task { await buzzBand(cue.band) }
+    }
+
+    /// Runs the band's motor. False if no band is connected or the command failed.
+    @discardableResult
+    func buzzBand(_ buzz: BandBuzz) async -> Bool {
+        guard connected else { return false }
+        do {
+            try await sensorBio.hapticMotor(pulse: buzz.pulse, intensity: Self.buzzIntensity,
+                                            for: min(max(buzz.seconds, 1), 10))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// The website's mobility check can't reach the band, so it queues buzzes on our server; this
+    /// collects them and runs the band's motor until the task is cancelled. The server says how soon
+    /// to ask again: every second while a check is running, every few seconds otherwise.
+    func relayBuzzes(api: APIClient) async {
+        while !Task.isCancelled {
+            var wait = Self.idlePollMs
+            if let got: BandCommands = try? await api.get("/api/band/commands") {
+                for (i, c) in got.commands.enumerated() {
+                    let buzz = c.band ?? Self.cue(c.pattern).band
+                    if i > 0 { try? await Task.sleep(for: .milliseconds(buzz.seconds * 1000 + 300)) }
+                    await buzzBand(buzz)
+                }
+                wait = min(max(got.pollMs ?? Self.idlePollMs, 500), 30_000)
+            }
+            try? await Task.sleep(for: .milliseconds(wait))
+        }
+    }
+
+    /// The cues, the same as the website's (server: app/band_haptics.py).
+    private static func cue(_ pattern: String) -> (phoneBuzzes: Int, band: BandBuzz) {
+        switch pattern {
+        case "zeroed": return (1, BandBuzz(pulse: false, seconds: 1))
+        case "hold_done": return (1, BandBuzz(pulse: false, seconds: 1))
+        default: return (3, BandBuzz(pulse: true, seconds: 2))      // complete
+        }
+    }
+
+    private static func vibratePhone(times: Int) {
+        for i in 0..<times {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(i * 550)) {
+                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+            }
+        }
     }
 
     // MARK: helpers

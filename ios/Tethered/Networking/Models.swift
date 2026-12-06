@@ -530,8 +530,26 @@ struct MobilityProtocolStep: Decodable, Identifiable, Equatable {
 struct MobilityTiming: Decodable, Equatable {
     let setupS: Double
     let moveS: Double
-    let holdS: Double
+    let holdS: Double                 // seconds held still at the far end before the buzz
     let returnS: Double
+    private let maxMove: Double?
+    private let zero: Double?
+    /// Give up waiting for the hold after this.
+    var maxMoveS: Double { maxMove ?? 20 }
+    /// Seconds held still in the start pose to zero.
+    var zeroS: Double { zero ?? 3 }
+
+    enum CodingKeys: String, CodingKey {
+        case setupS, moveS, holdS, returnS
+        case maxMove = "maxMoveS", zero = "zeroS"
+    }
+}
+
+/// The one exercise: where to start, and what to do while zeroing.
+struct MobilityPose: Decodable, Equatable {
+    let title: String
+    let start: String
+    let zero: String
 }
 
 struct MobilitySession: Decodable, Identifiable {
@@ -546,9 +564,10 @@ struct MobilitySession: Decodable, Identifiable {
     // only on POST /sessions
     let steps: [MobilityProtocolStep]?
     let timing: MobilityTiming?
+    let exercise: MobilityPose?
 
     enum CodingKeys: String, CodingKey {
-        case id, createdAt, side, source, status, completedAt, results, summary, timing
+        case id, createdAt, side, source, status, completedAt, results, summary, timing, exercise
         case steps = "protocol"
     }
 }
@@ -582,3 +601,23 @@ struct MotionReadings: Encodable {
 
 struct MobilityStep: Encodable { let movement: String; let start: Double; let end: Double }
 struct MobilityExercise: Encodable { let readings: MotionReadings; let steps: [MobilityStep] }
+
+// MARK: - Buzzes for the band (/api/band/commands)
+
+/// How the band's motor should buzz: the SDK's hapticMotor only takes whole seconds.
+struct BandBuzz: Decodable, Equatable {
+    var pulse: Bool = false
+    var seconds: Int = 1
+}
+
+struct BandCommand: Decodable, Identifiable {
+    let id: Int
+    let kind: String
+    let pattern: String               // zeroed | hold_done | complete
+    let band: BandBuzz?
+}
+
+struct BandCommands: Decodable {
+    let commands: [BandCommand]
+    let pollMs: Int?
+}
