@@ -1,0 +1,115 @@
+/* Constellation: a night sky. People are stars; tethers are the lines between them. */
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400;1,9..144,500&family=Manrope:wght@400;500;600;700&display=swap");
+
+:root, :root[data-theme] {
+  color-scheme: dark;
+  --bg: #0b0d26;
+  --surface: rgba(255, 255, 255, .045);
+  --surface-2: rgba(255, 255, 255, .07);
+  --line: rgba(190, 195, 255, .12);
+  --text: #eeedff;
+  --text-2: #aeaedb;
+  --text-3: #7c7cab;
+  --accent: #f6cf72;
+  --accent-ink: #1b1636;
+  --accent-soft: rgba(246, 207, 114, .14);
+  --focus: #9fb8ff;
+  --series-1: #8fb0ff;
+  --series-2: #f6cf72;
+  --series-3: #7fe3cb;
+  --series-4: #f29bd2;
+  --grid: rgba(190, 195, 255, .08);
+  --good: #7fe3a5;
+  --good-ink: #7fe3a5;
+  --radius: 20px;
+  --shadow: 0 10px 40px rgba(3, 3, 20, .35);
+  --font: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --display: "Fraunces", Georgia, serif;
+}
+
+/* a star field that doesn't move with the page */
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 72% 12%, #fff 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 38% 64%, rgba(255,255,255,.8) 50%, transparent 51%),
+    radial-gradient(1px 1px at 88% 48%, rgba(255,255,255,.7) 50%, transparent 51%),
+    radial-gradient(1px 1px at 22% 82%, rgba(255,255,255,.6) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 58% 32%, rgba(255,255,255,.9) 50%, transparent 51%),
+    radial-gradient(1px 1px at 92% 86%, rgba(255,255,255,.6) 50%, transparent 51%),
+    radial-gradient(1px 1px at 6% 52%, rgba(255,255,255,.7) 50%, transparent 51%),
+    radial-gradient(1200px 700px at 80% -20%, rgba(120, 110, 255, .22), transparent 60%),
+    radial-gradient(900px 600px at -10% 100%, rgba(242, 155, 210, .12), transparent 60%),
+    linear-gradient(180deg, #0b0d26, #120f33 60%, #0b0d26);
+  background-attachment: fixed;
+}
+h1 { font-family: var(--display); font-weight: 400; letter-spacing: -.02em; }
+h1::first-letter { font-style: italic; }
+h2 { font-weight: 600; letter-spacing: .01em; }
+
+.topbar { background: rgba(11, 13, 38, .6); border-bottom-color: var(--line); backdrop-filter: blur(14px) saturate(140%); }
+.brand { font-family: var(--display); font-style: italic; font-size: 22px; }
+.nav a[aria-current="page"] { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--accent); }
+
+/* people are stars */
+.avatar {
+  background: radial-gradient(circle at 35% 30%, #fff8e0, var(--accent) 55%, #c9973a);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 3px rgba(246, 207, 114, .12), 0 0 22px rgba(246, 207, 114, .45);
+}
+/* and a group is a constellation: a line runs through its members */
+.avatars { position: relative; gap: 14px; }
+.avatars::before { content: ""; position: absolute; left: 14px; right: 14px; top: 50%; height: 1px; background: linear-gradient(90deg, var(--accent), var(--series-1)); opacity: .55; }
+.avatars .avatar { position: relative; margin-left: 0; border: 0; }
+.avatars .avatar:nth-child(even) { transform: translateY(-5px); }
+.avatars .avatar:nth-child(3n) { transform: translateY(4px); }
+
+.card { background: var(--surface); border-color: var(--line); backdrop-filter: blur(10px); }
+.group-tile:hover { border-color: rgba(246, 207, 114, .4); box-shadow: 0 0 40px rgba(246, 207, 114, .08); }
+.tile .value { font-family: var(--display); font-weight: 400; letter-spacing: -.02em; }
+.hero-state { font-family: var(--display); font-style: italic; }
+.progress { background: rgba(255,255,255,.06); }
+.progress > span { background: linear-gradient(90deg, var(--series-1), var(--accent)); box-shadow: 0 0 14px rgba(246, 207, 114, .5); }
+.status { background: var(--surface-2); }
+.status .dot { box-shadow: 0 0 10px rgba(255,255,255,.25); }
+
+.btn { border-radius: 999px; padding: 10px 20px; box-shadow: 0 0 24px rgba(246, 207, 114, .25); }
+.btn.secondary { background: var(--surface-2); color: var(--text); border-color: var(--line); box-shadow: none; }
+.btn.ghost, .btn.danger { box-shadow: none; }
+input, select, textarea { background: rgba(255,255,255,.04); border-color: var(--line); }
+select option { background: #15163a; }
+.seg { background: rgba(255,255,255,.05); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.chips, .chips input { background: transparent; }
+.option, .nudge-box, .note { background: var(--surface-2); }
+
+.msg .bubble { background: var(--surface-2); }
+.msg.mine .bubble { background: linear-gradient(135deg, #f6cf72, #f2a97a); color: var(--accent-ink); }
+.msg.nudge .bubble { border-color: var(--accent); border-style: dotted; }
+.btn.bedtime { background: linear-gradient(135deg, #3b3f9a, #6a4bc4); border-color: transparent; box-shadow: 0 0 24px rgba(106, 75, 196, .5); }
+.presence.asleep .emoji { background: rgba(143, 176, 255, .18); box-shadow: 0 0 18px rgba(143, 176, 255, .35); }
+
+.steps li::before { height: 2px; }
+.steps li[data-state="done"]::before, .steps li[data-state="current"]::before { box-shadow: 0 0 10px var(--accent); }
+
+/* auth */
+.auth-hero h1 { font-size: clamp(36px, 4.8vw, 56px); }
+.auth-hero .rings { width: 100%; max-width: 440px; }
+.cs-hero { width: 100%; height: auto; overflow: visible; }
+.cs-dust circle { fill: #fff; opacity: .5; animation: cs-twinkle 3.2s ease-in-out infinite; }
+.cs-lines path { fill: none; stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 2 5; animation: cs-flow 12s linear infinite; }
+.cs-stars circle { fill: var(--accent); filter: drop-shadow(0 0 8px var(--accent)); animation: cs-twinkle 3.6s ease-in-out infinite; }
+.cs-stars .me { fill: #fff; filter: drop-shadow(0 0 14px var(--accent)); animation: none; }
+.cs-labels text { fill: var(--text-2); font: 500 12px var(--font); letter-spacing: .04em; }
+@keyframes cs-twinkle { 50% { opacity: .35; } }
+@keyframes cs-flow { to { stroke-dashoffset: -70; } }
+
+.tooltip { background: #f6f3ff; color: #14123a; }
+.toast { background: #1d1c4a; color: var(--text); border: 1px solid var(--line); }
+dialog { background: #15163a; }
+dialog::backdrop { background: rgba(5, 5, 25, .7); backdrop-filter: blur(6px); }
+.panel { background: #15163a; }
+.skeleton { background: linear-gradient(90deg, rgba(255,255,255,.03), rgba(255,255,255,.08), rgba(255,255,255,.03)); background-size: 200% 100%; }
+
+@media (prefers-reduced-motion: reduce) { .cs-dust circle, .cs-lines path, .cs-stars circle { animation: none; } }
