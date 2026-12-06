@@ -23,7 +23,7 @@ import pandas as pd
 from . import db, sensorbio
 from . import signals as S
 from .config import TZ
-from .data import recorded
+from .data import demo_band_source, recorded
 
 BUCKET_MS = 5 * 60_000            # API windows are rounded so responses cache for a few minutes
 ACTIVE_WITHIN_MIN = 15            # a workout that ended this recently still counts as "now"
@@ -35,8 +35,11 @@ BEDTIME_WINDOW = (-30, 180)       # minutes around usual bedtime when a bedtime 
 
 
 def demo_source(user_id: int):
-    link = db.q1("SELECT external_id FROM band_links WHERE user_id=? AND provider='demo'", user_id)
-    return recorded(link and link["external_id"])
+    link = db.q1("""SELECT b.external_id, u.data_source FROM band_links b JOIN users u ON u.id=b.user_id
+                    WHERE b.user_id=? AND b.provider='demo'""", user_id)
+    if not link:
+        return recorded(None)
+    return demo_band_source(link["external_id"], db.jload(link["data_source"]) if link["data_source"] else None)
 
 
 def user_tz(user_id: int) -> ZoneInfo:

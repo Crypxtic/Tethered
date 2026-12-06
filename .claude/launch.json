@@ -17,6 +17,23 @@
         "carecircle"
       ],
       "port": 8000
+    },
+    {
+      "name": "tethered-8001",
+      "runtimeExecutable": "carecircle/.venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--app-dir",
+        "carecircle",
+        "--port",
+        "8001",
+        "--reload",
+        "--reload-dir",
+        "carecircle"
+      ],
+      "port": 8001
     }
   ]
 }

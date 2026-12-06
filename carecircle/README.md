@@ -10,7 +10,11 @@ nudge to check in. Group chat, not Instagram: no feeds, followers or leaderboard
 pip install -r requirements.txt
 uvicorn app.main:app --reload           # website at http://localhost:8000, API docs at /docs
 python -m scripts.demo                  # narrated circles walkthrough in the terminal
+python -m scripts.seed_web_demo         # add 7 fake people and 4 groups to the website (--reset to rebuild)
 ```
+
+Demo people sign in as `maya@`, `linda@`, `sam@`, `priya@`, `jordan@`, `walter@` or `dana@example.com`,
+password `tethered-demo`. Priya is having a rough week, so her group has something to notice.
 
 To use the old circle demo over HTTP (`X-User-Id` header auth and `POST /sim/reset`), start
 the server with `CARECIRCLE_DEMO=1`. Both are off by default because they let anyone act as

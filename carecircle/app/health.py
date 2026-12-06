@@ -19,7 +19,7 @@ import pandas as pd
 
 from . import baseline, db, sensorbio
 from .config import DERIVED_DIR, TZ
-from .data import RealSource, dataset_dir, recorded
+from .data import RealSource, dataset_dir, demo_band_source, recorded
 
 DAYS = 14
 DAY_COLS = ["steps", "sleep_min", "resting_hr", "resting_hrv", "sleep_score", "recovery_score",
@@ -37,11 +37,13 @@ def _num(x):
 
 
 # ------------------------------------------------------------------ demo band
-def _demo(dataset: str | None = None) -> dict:
+def _demo(dataset: str | None = None, spec: dict | None = None) -> dict:
     """A recorded Sensor Bio dataset (data/derived, or an imported one under
-    data/private), for trying the site without Sensor Bio credentials."""
+    data/private), for trying the site without Sensor Bio credentials. With a synthetic
+    `spec` (demo accounts), a different person built from that recording."""
     folder = dataset_dir(dataset)
-    src = recorded(dataset)
+    src = demo_band_source(dataset, spec)
+    synthetic = bool(spec and spec.get("kind") == "synthetic")
     daily = src.daily()
     as_of = min(daily.index.max(), date.today())
     frame = daily[daily.index <= as_of].tail(DAYS)
@@ -61,6 +63,15 @@ def _demo(dataset: str | None = None) -> dict:
             "light_min": _num(night.light_min), "rem_min": _num(night.rem_min),
             "awake_min": _num(night.awake_min), "efficiency": _num(night.efficiency),
         }
+        if synthetic:
+            # a synthetic person's night: their own length and score, the recording's stage mix
+            row = daily.loc[as_of] if as_of in daily.index else None
+            if row is not None and pd.notna(row.sleep_min) and night.asleep_min:
+                k = float(row.sleep_min) / float(night.asleep_min)
+                s = snapshot["sleep"]
+                for key in ("asleep_min", "deep_min", "light_min", "rem_min"):
+                    s[key] = _num(round(float(night[key]) * k)) if pd.notna(night[key]) else None
+                s["score"] = _num(row.sleep_score)
     except (FileNotFoundError, IndexError):
         pass
     last = frame.iloc[-1]
@@ -226,7 +237,10 @@ def load(user_id: int) -> dict | None:
     link = link_for(user_id)
     if not link:
         return None
-    return _demo(link.get("external_id")) if link["provider"] == "demo" else _sensorbio(user_id)
+    if link["provider"] != "demo":
+        return _sensorbio(user_id)
+    u = db.q1("SELECT data_source FROM users WHERE id=?", user_id)
+    return _demo(link.get("external_id"), db.jload(u["data_source"]) if u and u["data_source"] else None)
 
 
 def dashboard(user_id: int) -> dict:

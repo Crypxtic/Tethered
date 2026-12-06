@@ -165,6 +165,10 @@ class SyntheticSource(DataSource):
             hours = m.index.hour
             tense = rough_m & (hours >= 14) & (hours < 16) & m["activity"].isin(["still", "light"]).values
             m.loc[tense, "hr"] = m.loc[tense, "hr"] + 22
+        # bands report whole numbers
+        whole = [c for c in ("steps", "sleep_min", "resting_hr", "resting_hrv", "sleep_score", "recovery_score",
+                             "activity_score", "active_min", "day_hr") if c in d.columns]
+        d[whole] = d[whole].round()
         self._cache["m"], self._cache["d"] = m, d
 
     def minutes(self):
@@ -204,6 +208,14 @@ def datasets() -> list[dict]:
 
 def recorded(name: str | None = None) -> "RealSource":
     return RealSource(derived=str(dataset_dir(name)))
+
+
+def demo_band_source(dataset: str | None, spec: dict | None = None) -> DataSource:
+    """What a demo band replays: a recorded dataset, or a synthetic person built from one
+    (demo accounts from scripts/seed_web_demo.py), so a demo cast doesn't all look alike."""
+    if spec and spec.get("kind") == "synthetic":
+        return source_from_spec(spec)
+    return recorded(dataset)
 
 
 def source_from_spec(spec: dict | None) -> DataSource | None:
