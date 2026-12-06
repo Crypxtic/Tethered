@@ -241,6 +241,15 @@ CREATE TABLE IF NOT EXISTS step_snapshots (     -- today's step total as of each
     steps     INTEGER NOT NULL,
     PRIMARY KEY (user_id, synced_at)
 );
+CREATE TABLE IF NOT EXISTS band_commands (     -- buzzes waiting for the phone app to pass to the band
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    kind         TEXT NOT NULL,                -- haptic
+    pattern      TEXT NOT NULL,                -- zeroed | hold_done | complete
+    delivered_at TEXT
+);
 CREATE TABLE IF NOT EXISTS mobility_sessions (  -- shoulder mobility checks
     id           INTEGER PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

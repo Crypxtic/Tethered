@@ -1,7 +1,9 @@
 """Shoulder recovery over time, and what friends may see of it.
 
-Mobility score: the average, over the five moves, of how far each one got as a
-share of the typical healthy range (capped at 100%). 100 = full healthy range.
+Mobility score: the average, over the two rotations (toward the legs and toward
+the head), of how far each one got as a share of the typical healthy range (capped
+at 100%). 100 = full healthy range. Older checks also had three arm raises; only
+their rotations count, so scores stay comparable across the change.
 
 Progress compares a check with earlier checks of the same shoulder, kept apart
 for practice runs (made-up readings) and real ones. A change only counts when
@@ -24,8 +26,12 @@ SCORE_PTS = 3.0
 NOTIFY_HOURS = 12
 
 
+SCORED = ("internal_rotation", "external_rotation")
+
+
 def score(results: list[dict]) -> float | None:
-    got = [min(r["angle"] / algo.NORMS[r["movement"]]["typical"], 1.0) for r in results or [] if "angle" in r]
+    got = [min(r["angle"] / algo.NORMS[r["movement"]]["typical"], 1.0) for r in results or []
+           if "angle" in r and r["movement"] in SCORED]
     return round(100 * sum(got) / len(got), 1) if got else None
 
 

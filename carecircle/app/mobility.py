@@ -2,7 +2,7 @@
 
 Flow (the website drives it; see web/pages/mobility.js):
   POST /api/mobility/sessions                 start: pick arm + sensor; get the protocol
-  POST /api/mobility/sessions/{id}/zero       arm relaxed at the side, still: store those readings
+  POST /api/mobility/sessions/{id}/zero       still in the start pose (lying down, forearm up): store those readings
                                               as the reference ("zeroing")
   POST /api/mobility/sessions/{id}/readings   the whole workout's readings + when each movement
                                               started/ended → angles, positions, verdicts
@@ -43,29 +43,28 @@ from .auth import current_user, iso, utcnow
 router = APIRouter(prefix="/api/mobility", tags=["mobility"])
 MAX_SAMPLES = 60_000          # 20 min at 50 Hz
 
+# One exercise: lying shoulder rotation. Both moves start from the same pose.
+EXERCISE = {
+    "title": "Lying shoulder rotation",
+    "start": "Lie on your back. Move your upper arm out to the side at shoulder height, resting on the floor, "
+             "and bend your elbow to 90° so your forearm points straight up at the ceiling.",
+    "zero": "Lie in the start position, forearm pointing straight up. Relax and keep still.",
+}
 PROTOCOL = [
-    {"movement": "flexion", "title": "Forward raise",
-     "setup": "Arm straight down at your side, thumb pointing forward.",
-     "do": "Keeping your arm straight, raise it forward and up as high as is comfortable.",
-     "hold": "Hold at the top", "pose": "side"},
-    {"movement": "extension", "title": "Backward reach",
-     "setup": "Arm straight down at your side, thumb pointing forward.",
-     "do": "Keeping your arm straight, reach it back behind you as far as is comfortable. Stand tall.",
-     "hold": "Hold at the back", "pose": "side"},
-    {"movement": "abduction", "title": "Side raise",
-     "setup": "Arm straight down at your side, palm facing your leg.",
-     "do": "Raise your straight arm out to the side and up, in line with your body.",
-     "hold": "Hold at the top", "pose": "side"},
-    {"movement": "external_rotation", "title": "Outward rotation",
-     "setup": "Lift your upper arm out to the side to shoulder height, elbow bent 90°, forearm pointing forward and level.",
-     "do": "Keeping your elbow where it is, rotate your forearm up toward the ceiling.",
-     "hold": "Hold at the top", "pose": "ninety"},
-    {"movement": "internal_rotation", "title": "Inward rotation",
-     "setup": "Upper arm out to the side at shoulder height, elbow bent 90°, forearm pointing forward and level.",
-     "do": "Keeping your elbow where it is, rotate your forearm down toward the floor.",
-     "hold": "Hold at the bottom", "pose": "ninety"},
+    {"movement": "internal_rotation", "title": "Rotate toward your legs",
+     "setup": "Forearm pointing straight up, elbow on the floor and bent 90°.",
+     "do": "Keeping your elbow on the floor and bent, slowly rotate your forearm forward, toward your legs, "
+           "as far as is comfortable. Then hold still.",
+     "hold": "Hold still there", "pose": "supine"},
+    {"movement": "external_rotation", "title": "Rotate toward your head",
+     "setup": "Forearm back to pointing straight up, elbow on the floor and bent 90°.",
+     "do": "Keeping your elbow on the floor and bent, slowly rotate your forearm back, toward your head, "
+           "as far as is comfortable. Then hold still.",
+     "hold": "Hold still there", "pose": "supine"},
 ]
-TIMING = {"setup_s": 3, "move_s": 4, "hold_s": 3, "return_s": 3}
+# hold_s: how long to stay still at the end before the buzz (with a live sensor the website
+# waits for 3 s of real stillness, up to max_move_s; with the band, which can't stream, it's timed)
+TIMING = {"setup_s": 3, "move_s": 4, "hold_s": 3, "return_s": 3, "max_move_s": 20, "zero_s": 3}
 
 
 class Readings(BaseModel):
@@ -121,7 +120,9 @@ def _view(s: dict) -> dict:
 
 @router.get("/protocol")
 def protocol(user=Depends(current_user)):
-    return {"steps": PROTOCOL, "timing": TIMING, "norms": algo.NORMS,
+    from .band_haptics import app_connected
+    return {"exercise": EXERCISE, "steps": PROTOCOL, "timing": TIMING, "norms": algo.NORMS,
+            "band_haptics": app_connected(user["id"]),   # a phone app is passing buzzes on to the band
             "band_streaming": False,          # the SDK has no live accelerometer stream
             "band_recorded": cfg.BAND_MOBILITY}
 
@@ -137,7 +138,8 @@ def start(body: SessionIn, user=Depends(current_user)):
     sid = db.ex("""INSERT INTO mobility_sessions (user_id, created_at, side, source, status, upload_token)
                    VALUES (?,?,?,?,?,?)""", user["id"], iso(utcnow()), body.side, body.source,
                 "recording" if token else "started", token)
-    return {**_view(db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid)), "protocol": PROTOCOL, "timing": TIMING,
+    return {**_view(db.q1("SELECT * FROM mobility_sessions WHERE id=?", sid)), "exercise": EXERCISE,
+            "protocol": PROTOCOL, "timing": TIMING,
             "upload_code": token}
 
 

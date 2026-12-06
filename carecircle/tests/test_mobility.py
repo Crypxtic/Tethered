@@ -62,8 +62,13 @@ def test_spherical_coordinates_and_positions():
     th, ph = math.radians(sp["polar_deg"]), math.radians(sp["azimuth_deg"])
     assert p["z"] == pytest.approx(sp["r_cm"] * math.cos(th), abs=0.3)
     assert p["y"] == pytest.approx(sp["r_cm"] * math.sin(th) * math.sin(ph), abs=0.3)
-    # rotations: forearm from the elbow; outward lifts the hand, inward lowers it
-    assert got["external_rotation"]["position_cm"]["z"] > 20 and got["internal_rotation"]["position_cm"]["z"] < -15
+    # rotations, lying down: forearm from the elbow, starting straight up; θ is the rotation itself,
+    # toward the head is φ = 0°, toward the legs φ = 180°
+    er, ir = got["external_rotation"], got["internal_rotation"]
+    assert er["spherical"]["r_cm"] == pytest.approx(175 * algo.FOREARM, abs=0.2)
+    assert er["spherical"]["polar_deg"] == pytest.approx(er["angle"], abs=0.2) and er["spherical"]["azimuth_deg"] == 0
+    assert ir["spherical"]["polar_deg"] == pytest.approx(ir["angle"], abs=0.2) and abs(ir["spherical"]["azimuth_deg"]) == 180
+    assert er["position_cm"]["x"] > 20 and ir["position_cm"]["x"] > -25 and ir["position_cm"]["x"] < -10
 
 
 def test_compared_with_normal_ranges():
@@ -98,7 +103,8 @@ def test_zeroing_needs_stillness():
 def test_api_flow(client):
     assert client.post("/api/mobility/sessions", json={"side": "right", "source": "band"}).status_code == 501
     s = client.post("/api/mobility/sessions", json={"side": "right", "source": "practice"}).json()
-    assert [p["movement"] for p in s["protocol"]][:3] == ["flexion", "extension", "abduction"]
+    assert [p["movement"] for p in s["protocol"]] == ["internal_rotation", "external_rotation"]
+    assert {p["pose"] for p in s["protocol"]} == {"supine"} and "Lie on your back" in s["exercise"]["start"]
     zero, cap, steps = algo.simulate(WANT)
     assert client.post(f"/api/mobility/sessions/{s['id']}/readings",
                        json={"readings": cap, "steps": steps}).status_code == 409     # not zeroed yet
@@ -163,7 +169,8 @@ def test_progress_between_checks(client):
 
 
 def algo_score(angles):
-    return 100 * sum(min(a / algo.NORMS[m]["typical"], 1) for m, a in angles.items()) / len(angles)
+    rot = {m: a for m, a in angles.items() if m in ("internal_rotation", "external_rotation")}   # only rotations score
+    return 100 * sum(min(a / algo.NORMS[m]["typical"], 1) for m, a in rot.items()) / len(rot)
 
 
 def friend_in_group(client):
@@ -237,3 +244,52 @@ def test_band_recording_uploaded_after(client, monkeypatch):
 
 def test_band_option_off_by_default(client):
     assert client.post("/api/mobility/sessions", json={"side": "right", "source": "band"}).status_code == 501
+
+
+# ------------------------------------------------------------------ the lying rotation routine
+LYING = {"internal_rotation": 55, "external_rotation": 85}
+
+
+def test_lying_rotation_routine(client):
+    s = client.post("/api/mobility/sessions", json={"side": "right", "source": "phone"}).json()
+    zero, cap, steps = algo.simulate(LYING)               # zero in the start pose: forearm up
+    assert abs(zero["x"][0] + 9.81) < 1                    # gravity toward the elbow
+    assert client.post(f"/api/mobility/sessions/{s['id']}/zero", json=zero).status_code == 200
+    done = client.post(f"/api/mobility/sessions/{s['id']}/readings", json={"readings": cap, "steps": steps}).json()
+    got = {r["movement"]: r for r in done["results"]}
+    assert abs(got["internal_rotation"]["angle"] - 55) < 3 and abs(got["external_rotation"]["angle"] - 85) < 3
+    assert got["internal_rotation"]["status"] == "slightly_under" and got["external_rotation"]["status"] == "normal"
+    assert got["internal_rotation"]["label"] == "Rotation toward your legs (internal)"
+    # the score only counts the two rotations: (55/70 + 85/90) / 2
+    assert done["summary"]["progress"]["score"] == pytest.approx(100 * (55 / 70 + 85 / 90) / 2, abs=3)
+
+
+def test_lying_rotation_ignores_a_wrist_twist():
+    zero, cap, steps = algo.simulate({"internal_rotation": 60})
+    s = algo.Samples.from_payload(cap)
+    s.a = s.a @ algo._rot(algo.np.array([-1.0, 0, 0]), 35).T      # twist about the forearm
+    st = steps[0]
+    r = algo.measure("internal_rotation", s.between(st["start"] / 1000, st["end"] / 1000), [0, 0, 1], None)
+    assert abs(r["angle"] - 60) < 3
+
+
+# ------------------------------------------------------------------ buzzes for the band
+def test_buzzes_wait_for_the_phone_app(client):
+    from app import band_haptics
+    r = client.post("/api/band/buzz", json={"pattern": "hold_done"}).json()
+    assert r["band"] is False                                         # no app has checked in yet
+    assert client.post("/api/band/buzz", json={"pattern": "wiggle"}).status_code == 422
+    got = client.get("/api/band/commands").json()["commands"]         # the app collects it...
+    assert [c["pattern"] for c in got] == ["hold_done"] and got[0]["vibrate_ms"] == [300]
+    assert client.get("/api/band/commands").json()["commands"] == []  # ...once
+    assert client.post("/api/band/buzz", json={"pattern": "complete"}).json()["band"] is True
+    assert client.get("/api/mobility/protocol").json()["band_haptics"] is True
+    # a buzz nobody collected in time is dropped: too late is worse than none
+    uid = db.q1("SELECT id FROM users")["id"]
+    later = band_haptics.utcnow() + band_haptics.timedelta(seconds=band_haptics.EXPIRE_S + 1)
+    assert band_haptics.take(uid, later) == []
+    # and they're per person
+    other = TestClient(app)
+    other.post("/api/auth/signup", json={"name": "Bo", "email": "bo@example.com", "password": "long enough pw"})
+    client.post("/api/band/buzz", json={"pattern": "zeroed"})
+    assert other.get("/api/band/commands").json()["commands"] == []

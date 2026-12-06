@@ -27,6 +27,7 @@ from .groups import refresh_all
 from .reminders import send_due as send_reminders
 from .admin import router as admin_api
 from .mobility import router as mobility_api
+from .band_haptics import router as band_haptics_api
 from .groups import router as groups_api
 from .auth import current_user
 from .config import REFRESH_MINUTES, TZ, WEB_DIR, demo_mode
@@ -63,6 +64,7 @@ app.include_router(web_api)
 app.include_router(groups_api)
 app.include_router(admin_api)
 app.include_router(mobility_api)
+app.include_router(band_haptics_api)
 
 
 @app.middleware("http")

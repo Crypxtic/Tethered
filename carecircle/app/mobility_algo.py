@@ -24,11 +24,18 @@ Steps for each movement
      movement angle is 180° − θ.
   7. Compare with healthy adult ranges (NORMS).
 
-Rotations are measured in the 90/90 position (upper arm out to the side, elbow
-bent 90°), where turning the forearm up or down tilts it against gravity. Each
-rotation uses its own start pose (forearm pointing forward) as the reference.
-Pure accelerometers can't see turns about the vertical, which is why rotation
-with the elbow tucked at the side isn't used.
+The routine (mobility.PROTOCOL) is one exercise: shoulder rotation lying on your
+back, upper arm out to the side on the floor, elbow bent 90° so the forearm points
+straight up. Rotating the forearm toward the legs (internal) or the head (external)
+tips it away from vertical, and the angle between "down" now and "down" in the
+start pose is exactly the rotation. Each rotation uses its own start pose (the
+first still second of the step) as the reference, so a slightly different elbow
+placement from the zero doesn't matter. Twisting the wrist spins gravity around
+the forearm, which doesn't change that angle either. Pure accelerometers can't
+see turns about the vertical, which is why rotation standing up with the elbow at
+the side isn't used.
+
+The raises (flexion, extension, abduction) are still supported for older checks.
 
 This is a wellness check, not a diagnosis. Expect roughly ±5–10° from a
 wrist-worn sensor compared with a goniometer.
@@ -47,8 +54,8 @@ NORMS = {
     "flexion":           {"label": "Forward raise (flexion)", "typical": 180, "lower": 160, "joint": "shoulder"},
     "extension":         {"label": "Backward reach (extension)", "typical": 60, "lower": 50, "joint": "shoulder"},
     "abduction":         {"label": "Side raise (abduction)", "typical": 180, "lower": 160, "joint": "shoulder"},
-    "external_rotation": {"label": "Outward rotation (external)", "typical": 90, "lower": 80, "joint": "elbow"},
-    "internal_rotation": {"label": "Inward rotation (internal)", "typical": 70, "lower": 60, "joint": "elbow"},
+    "external_rotation": {"label": "Rotation toward your head (external)", "typical": 90, "lower": 80, "joint": "elbow"},
+    "internal_rotation": {"label": "Rotation toward your legs (internal)", "typical": 70, "lower": 60, "joint": "elbow"},
 }
 ELEVATION = ("flexion", "extension", "abduction")
 MILD_FRACTION = 0.75     # ≥ 75% of the lower normal bound: "a little under"; below: "under"
@@ -156,7 +163,7 @@ def calibrate(s: Samples) -> dict:
     an = analyse(s)
     still = an["still"]
     if still.mean() < 0.6:
-        raise MeasureError("Your arm moved while zeroing. Let it hang relaxed and keep still, then try again.")
+        raise MeasureError("Your arm moved while zeroing. Get into the start position and keep still, then try again.")
     raw = s.a[still].mean(axis=0)
     ref = _unit(an["u"][still].mean(axis=0))
     return {"reference": ref.round(6).tolist(), "gravity": round(an["g"], 5),
@@ -220,11 +227,13 @@ def measure(movement: str, s: Samples, reference: list[float], gravity: float | 
         gx, gy, gz = u.dot(ex), u.dot(ey), u.dot(ez)
         limb = _unit(np.array([-gx, -gy, gz]))
     else:
-        # forearm from the elbow in the 90/90 position: starts level, pointing forward (+x);
-        # outward rotation lifts the hand (+z), inward lowers it
+        # forearm from the elbow, lying on your back: starts pointing straight up (+z);
+        # external rotation tips the hand toward your head (+x), internal toward your legs (−x).
+        # The polar angle θ is then the rotation itself.
         length = h * FOREARM
-        a = math.radians(angle) * (1 if movement == "external_rotation" else -1)
-        limb = np.array([math.cos(a), 0.0, math.sin(a)])
+        a = math.radians(angle)
+        toward = 1.0 if movement == "external_rotation" else -1.0
+        limb = np.array([toward * math.sin(a), 0.0, math.cos(a)])
     p = limb * length
     out = _position(p, NORMS[movement]["joint"])
 
@@ -312,13 +321,15 @@ def simulate(angles: dict[str, float], rate: float = 50.0, noise: float = 0.01, 
 
     Sensor frame: x along the forearm toward the hand, y toward the thumb, z out of
     the back of the wrist. Arm hanging, thumb forward: gravity is +x in the sensor frame.
+    Lying on your back with the forearm pointing up: gravity is −x (toward the elbow).
+    The zero is taken hanging if there are raises, else in the lying start pose.
     """
     rng = np.random.default_rng(seed)
     down = np.array([1.0, 0, 0])                         # gravity in the sensor frame, arm hanging
-    fwd = np.array([0, 0, -1.0])                         # 90/90 start: forearm forward, back of wrist up
+    up = np.array([-1.0, 0, 0])                          # lying on your back, forearm pointing at the ceiling
     plan = {"flexion": (down, np.array([0, 0, 1.0])), "extension": (down, np.array([0, 0, -1.0])),
             "abduction": (down, np.array([0, -1.0, 0])),
-            "external_rotation": (fwd, np.array([0, 1.0, 0])), "internal_rotation": (fwd, np.array([0, -1.0, 0]))}
+            "external_rotation": (up, np.array([0, 1.0, 0])), "internal_rotation": (up, np.array([0, -1.0, 0]))}
 
     def segment(t0: float, base: np.ndarray, axis: np.ndarray, legs: list[tuple[float, float, float]]):
         """legs: (seconds, angle from, angle to); gravity is `base` turned by the angle."""
@@ -338,7 +349,8 @@ def simulate(angles: dict[str, float], rate: float = 50.0, noise: float = 0.01, 
         return {"t": [round(x * 1000) for x in ts], "x": a[:, 0].round(4).tolist(),
                 "y": a[:, 1].round(4).tolist(), "z": a[:, 2].round(4).tolist()}
 
-    zero = payload(*segment(0, down, np.array([0, 0, 1.0]), [(3.0, 0, 0)]))
+    zero_base = down if any(m in ELEVATION for m in angles) else up
+    zero = payload(*segment(0, zero_base, np.array([0, 0, 1.0]), [(3.0, 0, 0)]))
 
     t, all_t, all_v, steps = 10.0, [], [], []
     for mv, ang in angles.items():
