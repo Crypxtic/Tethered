@@ -24,11 +24,6 @@ CHECKIN_QUIET_HOURS = 6     # after someone checks in, others aren't prompted fo
 # ------------------------------------------------------------------ website / accounts
 PUBLIC_URL = os.environ.get("CARECIRCLE_PUBLIC_URL", "http://localhost:8000").rstrip("/")
 SESSION_COOKIE = "cc_session"
-# The iOS app's URL scheme: Sensor Bio sign-in and invite links hand back to the app with it.
-APP_SCHEME = os.environ.get("CARECIRCLE_APP_SCHEME", "tethered")
-# iOS universal links: "<TEAMID>.com.tethered.app". When set, /.well-known/apple-app-site-association
-# lets https invite links open the iOS app directly.
-IOS_APP_ID = os.environ.get("CARECIRCLE_IOS_APP_ID", "").strip()
 SESSION_DAYS = 30
 # How often the server re-checks everyone's band data for status changes (0 = off).
 REFRESH_MINUTES = int(os.environ.get("CARECIRCLE_REFRESH_MINUTES", "30"))
@@ -49,9 +44,6 @@ SENSORBIO_API_KEY = os.environ.get("SENSORBIO_API_KEY", "")
 SENSORBIO_SDK_KEY = os.environ.get("SENSORBIO_SDK_KEY", "")
 # Comma-separated emails of website accounts that may link org members.
 ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("CARECIRCLE_ADMIN_EMAILS", "").split(",") if e.strip()}
-# SDK key (sbsk_...) for the iOS app. The server trades it for single-use SDK tokens
-# (POST /sdk/v1/token); the key itself never reaches a phone.
-SENSORBIO_SDK_KEY = os.environ.get("SENSORBIO_SDK_KEY", "")
 SENSORBIO_API = os.environ.get("SENSORBIO_API", "https://api.sensorbio.com")
 SENSORBIO_AUTH = os.environ.get("SENSORBIO_AUTH", "https://auth.sensorbio.com")
 SENSORBIO_CACHE_MINUTES = 10
@@ -73,7 +65,3 @@ def sensorbio_sdk_configured() -> bool:
 
 def sensorbio_configured() -> bool:
     return bool(SENSORBIO_CLIENT_ID and SENSORBIO_CLIENT_SECRET)
-
-
-def sensorbio_sdk_configured() -> bool:
-    return bool(SENSORBIO_SDK_KEY)

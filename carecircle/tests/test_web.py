@@ -258,58 +258,6 @@ def test_org_link_unavailable_without_key(client, fake_sensorbio):
     assert client.post("/api/band/org-request").status_code == 503
 
 
-# ------------------------------------------------------------------ iOS app
-def test_app_oauth_hands_code_back_to_app(client, fake_sensorbio):
-    signup(client)
-    r = client.post("/api/band/connect", json={"app": True}).json()
-    assert r["callback_scheme"] == "tethered"
-    state = httpx.URL(r["url"]).params["state"]
-    assert state.startswith("app.")
-
-    # the sign-in sheet has no cookie: the callback must not link, only hand the code to the app
-    anon = TestClient(app, base_url="http://testserver")
-    cb = anon.get("/api/band/callback", params={"code": "abc", "state": state}, follow_redirects=False)
-    loc = cb.headers["location"]
-    assert loc.startswith("tethered://band/callback?") and "code=abc" in loc
-    assert db.q1("SELECT * FROM band_links") is None
-    denied = anon.get("/api/band/callback", params={"error": "access_denied", "state": state}, follow_redirects=False)
-    assert denied.headers["location"] == "tethered://band/callback?error=access_denied"
-
-    # someone else can't use this person's state
-    other = TestClient(app, base_url="http://testserver")
-    other.post("/api/auth/signup", json={"name": "Eve", "email": "eve@example.com", "password": "correct horse"})
-    assert other.post("/api/band/complete", json={"code": "abc", "state": state}).status_code == 400
-
-    me = client.post("/api/band/complete", json={"code": "abc", "state": state})
-    assert me.status_code == 200 and me.json()["band"]["provider"] == "sensorbio"
-    # single use
-    assert client.post("/api/band/complete", json={"code": "abc", "state": state}).status_code == 400
-
-
-def test_website_states_cant_complete_in_app(client, fake_sensorbio):
-    signup(client)
-    state = httpx.URL(client.post("/api/band/connect").json()["url"]).params["state"]
-    assert client.post("/api/band/complete", json={"code": "abc", "state": state}).status_code == 400
-
-
-def test_join_link_hands_off_to_app(client):
-    r = client.get("/join/ABCD-2345")
-    assert r.status_code == 200 and "tethered://join/ABCD-2345" in r.text
-    r = client.get("/join/<script>")
-    assert "<script>\"" not in r.text and "tethered://join/script" in r.text
-    assert client.get("/.well-known/assetlinks.json").status_code == 404     # no Android app links
-
-
-def test_apple_app_site_association(client, monkeypatch):
-    assert client.get("/.well-known/apple-app-site-association").status_code == 404
-    import app.main as main
-    monkeypatch.setattr(main, "IOS_APP_ID", "TEAM123.com.tethered.app")
-    aasa = client.get("/.well-known/apple-app-site-association")
-    assert aasa.headers["content-type"].startswith("application/json")
-    assert aasa.json()["applinks"]["details"][0] == {"appIDs": ["TEAM123.com.tethered.app"],
-                                                     "components": [{"/": "/join/*"}]}
-
-
 def test_sdk_token_exchange_never_leaks_the_key(client, monkeypatch):
     from app import sensorbio
     assert client.post("/api/band/sdk-token").status_code == 401           # must be signed in to our site
@@ -331,9 +279,7 @@ def test_sdk_token_exchange_never_leaks_the_key(client, monkeypatch):
 
     monkeypatch.setattr(sensorbio.httpx, "Client", FakeClient)
     a, b = client.post("/api/band/sdk-token"), client.post("/api/band/sdk-token")
-    uid = db.q1("SELECT id FROM users")["id"]
-    assert a.status_code == 200 and a.json() == {"sdk_token": "sbst_1", "organization_id": "org-1", "expires_in_seconds": 300,
-                                                 "user_id": f"tethered-{uid}"}
+    assert a.status_code == 200 and a.json() == {"sdk_token": "sbst_1", "organization_id": "org-1", "expires_in_seconds": 300}
     assert b.json()["sdk_token"] == "sbst_2"                                # fresh token each time, never cached
     assert "sbsk_secret_value" not in a.text and a.headers["cache-control"] == "no-store"
     assert seen[0][0].endswith("/sdk/v1/token") and seen[0][1]["Authorization"] == "SDKKey sbsk_secret_value"

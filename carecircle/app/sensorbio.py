@@ -45,11 +45,8 @@ def redirect_uri() -> str:
 
 
 # ------------------------------------------------------------------ OAuth
-APP_STATE_PREFIX = "app."   # sign-ins started from the iOS app hand the code back to the app
-
-
-def authorize_url(user_id: int, app: bool = False) -> str:
-    state = (APP_STATE_PREFIX if app else "") + secrets.token_urlsafe(24)
+def authorize_url(user_id: int) -> str:
+    state = secrets.token_urlsafe(24)
     db.ex("DELETE FROM oauth_states WHERE user_id=?", user_id)
     db.ex("INSERT INTO oauth_states VALUES (?,?,?)", state, user_id, iso(utcnow()))
     return f"{SENSORBIO_AUTH}/authorize?" + urlencode({
@@ -189,12 +186,6 @@ def org_users(q: str | None = None, page: int = 1, per_page: int = 25) -> dict:
 
 
 # ------------------------------------------------------------------ mobile SDK
-def sdk_user_id(user_id: int) -> str:
-    """The id the iOS app registers with the Sensor Bio SDK. Chosen by the server, so a
-    phone can't claim someone else's Sensor Bio account."""
-    return f"tethered-{user_id}"
-
-
 def sdk_token() -> dict:
     """Swap our SDK Key for a single-use `sdk_token` (+ organization id) for the Sensor Bio mobile SDK.
 

@@ -74,7 +74,7 @@ def group_with(ana, ben, kind="peer"):
 def test_create_invite_join(mk):
     ana, ben = mk("Ana"), mk("Ben")
     gid, inv = group_with(ana, ben)
-    assert inv["url"].endswith(f"/join/{inv['code']}") and inv["app_url"] == f"tethered://join/{inv['code']}"
+    assert inv["url"].endswith(f"/#/join/{inv['code']}")
     names = {m["name"] for m in ana.get(f"/api/groups/{gid}").json()["members"]}
     assert names == {"Ana", "Ben"}
     # Ana was told; Ben's join is in both logs; the chat shows it
