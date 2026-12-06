@@ -1,0 +1,15 @@
+{
+  "originHash" : "485b412dc84eb94b19dbbf3325bc0b89ddbf5bbad8769f29b9b6f30add9de642",
+  "pins" : [
+    {
+      "identity" : "mobile_sensorbio_sdk_ios_binary",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GetSensr-io/mobile_sensorbio_sdk_ios_binary.git",
+      "state" : {
+        "revision" : "80aa26f3cdb61e64378e81e3015b33f9dec95444",
+        "version" : "4.3.1"
+      }
+    }
+  ],
+  "version" : 3
+}

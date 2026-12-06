@@ -1,0 +1,546 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		41EA2B9A4AB85EE744619C78 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC5683B52ED184D0A798C670 /* SignInView.swift */; };
+		45C56536B632C4039C50250D /* GroupDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70487E5825587E6CBE6BF8A /* GroupDetailView.swift */; };
+		62500225C70783412F9DA369 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A8B7C4C09C6E6A5C1E7381B /* Models.swift */; };
+		63E1EFD6DB77C91F725976F7 /* GroupsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 554FEC72C524C5818775FAFF /* GroupsView.swift */; };
+		65DB6BCB85BA4024BC4201CF /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30426C6A263F5CE32146ED87 /* Components.swift */; };
+		65FF55BAC649AF813115F129 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90D5506256A51BCA558BDE43 /* ActivityView.swift */; };
+		75B412FFB3FE2726756AE074 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A6EC089119426FBB188518B /* APIClient.swift */; };
+		86B919CDB954223573109F6C /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79BA2E24622B0A0FB453CF2 /* AppModel.swift */; };
+		89A6EDD9838F7DE49B7D337D /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D05B07BBDDC30C227B2FD2F /* RootView.swift */; };
+		939A1D53C819293462FAC959 /* TetheredApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1026A52BB0CC5F8EBAD4993B /* TetheredApp.swift */; };
+		97C1843B24AA562F3197C369 /* AdminView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45EDED9A11E17D8717AC2E41 /* AdminView.swift */; };
+		9AD4A75C69BBE1266B4E27FD /* ModelDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64BAD081812958BC964FC194 /* ModelDecodingTests.swift */; };
+		AD9B2C99C156258700AAA5C5 /* SensorBioSDK in Frameworks */ = {isa = PBXBuildFile; productRef = 7E850B980E62CB1A2847ECF2 /* SensorBioSDK */; };
+		B1C2583FA996656027F33ABC /* BandManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 387351C88076583B2035F3D7 /* BandManager.swift */; };
+		B3199ACD00B2B68A3210E541 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A46FC2861BC66627EB60FC /* DashboardView.swift */; };
+		C4D1728854F8729F4AC7D057 /* BandView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFCC76170A5043874D55AAB7 /* BandView.swift */; };
+		E13E1FF649908A055FD4FCBB /* DateText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53CD5799259F92A9F3DBE37A /* DateText.swift */; };
+		E46D8C7ADD891C1D6AAFBDDD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D46E5B7B96E12EA36AF231D7 /* Assets.xcassets */; };
+		E9DF40F571D323211D2BB069 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52560A6C4C3CEE0F78B2B69C /* ChatView.swift */; };
+		F8F73B174C9413170FF7245A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A169378AE77A8EDE4EB7B177 /* SettingsView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5B016B9EF3F3B1C2CF467026 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = ECF38C9742ACDD0828B695F6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1B18FC352474E78A0BAC5ECA;
+			remoteInfo = Tethered;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1026A52BB0CC5F8EBAD4993B /* TetheredApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TetheredApp.swift; sourceTree = "<group>"; };
+		30426C6A263F5CE32146ED87 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		387351C88076583B2035F3D7 /* BandManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandManager.swift; sourceTree = "<group>"; };
+		3A6EC089119426FBB188518B /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		3A8B7C4C09C6E6A5C1E7381B /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		3EA34109D5DAA4DB3F08A0E8 /* TetheredTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TetheredTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		45EDED9A11E17D8717AC2E41 /* AdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminView.swift; sourceTree = "<group>"; };
+		4D05B07BBDDC30C227B2FD2F /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		52560A6C4C3CEE0F78B2B69C /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		53CD5799259F92A9F3DBE37A /* DateText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateText.swift; sourceTree = "<group>"; };
+		554FEC72C524C5818775FAFF /* GroupsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupsView.swift; sourceTree = "<group>"; };
+		639C598E46ABC1C2FB3109EA /* Tethered.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Tethered.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		64BAD081812958BC964FC194 /* ModelDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDecodingTests.swift; sourceTree = "<group>"; };
+		90D5506256A51BCA558BDE43 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
+		A169378AE77A8EDE4EB7B177 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A70487E5825587E6CBE6BF8A /* GroupDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupDetailView.swift; sourceTree = "<group>"; };
+		AC5683B52ED184D0A798C670 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		C6A46FC2861BC66627EB60FC /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		D46E5B7B96E12EA36AF231D7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		DFCC76170A5043874D55AAB7 /* BandView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandView.swift; sourceTree = "<group>"; };
+		E755AD063AA16AB7B24A812F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		F79BA2E24622B0A0FB453CF2 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CEC43A537B75FC5E52550A95 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD9B2C99C156258700AAA5C5 /* SensorBioSDK in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		35B362EDC1134BBC1AD71FFB /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				3A6EC089119426FBB188518B /* APIClient.swift */,
+				3A8B7C4C09C6E6A5C1E7381B /* Models.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
+		40875D9975D728EAF5AA29F6 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				F79BA2E24622B0A0FB453CF2 /* AppModel.swift */,
+				53CD5799259F92A9F3DBE37A /* DateText.swift */,
+				1026A52BB0CC5F8EBAD4993B /* TetheredApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		6074B9FEBCAC4A81DC961D06 /* Band */ = {
+			isa = PBXGroup;
+			children = (
+				387351C88076583B2035F3D7 /* BandManager.swift */,
+			);
+			path = Band;
+			sourceTree = "<group>";
+		};
+		6D1AADDA492B322E657AA197 /* Tethered */ = {
+			isa = PBXGroup;
+			children = (
+				D46E5B7B96E12EA36AF231D7 /* Assets.xcassets */,
+				E755AD063AA16AB7B24A812F /* Info.plist */,
+				40875D9975D728EAF5AA29F6 /* App */,
+				6074B9FEBCAC4A81DC961D06 /* Band */,
+				35B362EDC1134BBC1AD71FFB /* Networking */,
+				80ACDCEB43041639C8C8A07F /* Views */,
+			);
+			path = Tethered;
+			sourceTree = "<group>";
+		};
+		80ACDCEB43041639C8C8A07F /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				90D5506256A51BCA558BDE43 /* ActivityView.swift */,
+				45EDED9A11E17D8717AC2E41 /* AdminView.swift */,
+				DFCC76170A5043874D55AAB7 /* BandView.swift */,
+				52560A6C4C3CEE0F78B2B69C /* ChatView.swift */,
+				30426C6A263F5CE32146ED87 /* Components.swift */,
+				C6A46FC2861BC66627EB60FC /* DashboardView.swift */,
+				A70487E5825587E6CBE6BF8A /* GroupDetailView.swift */,
+				554FEC72C524C5818775FAFF /* GroupsView.swift */,
+				4D05B07BBDDC30C227B2FD2F /* RootView.swift */,
+				A169378AE77A8EDE4EB7B177 /* SettingsView.swift */,
+				AC5683B52ED184D0A798C670 /* SignInView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		9751FB1758AC73DB37690ADF /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				639C598E46ABC1C2FB3109EA /* Tethered.app */,
+				3EA34109D5DAA4DB3F08A0E8 /* TetheredTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B0B3100DA69378D932555A0E /* TetheredTests */ = {
+			isa = PBXGroup;
+			children = (
+				64BAD081812958BC964FC194 /* ModelDecodingTests.swift */,
+			);
+			path = TetheredTests;
+			sourceTree = "<group>";
+		};
+		FFE67A93ED84F70EEF71E799 = {
+			isa = PBXGroup;
+			children = (
+				6D1AADDA492B322E657AA197 /* Tethered */,
+				B0B3100DA69378D932555A0E /* TetheredTests */,
+				9751FB1758AC73DB37690ADF /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1B18FC352474E78A0BAC5ECA /* Tethered */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4806F4128874D4A1948A0F51 /* Build configuration list for PBXNativeTarget "Tethered" */;
+			buildPhases = (
+				8415E86BDA49798D67ED510B /* Sources */,
+				12D5C44B944CA320BFF533F8 /* Resources */,
+				CEC43A537B75FC5E52550A95 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Tethered;
+			packageProductDependencies = (
+				7E850B980E62CB1A2847ECF2 /* SensorBioSDK */,
+			);
+			productName = Tethered;
+			productReference = 639C598E46ABC1C2FB3109EA /* Tethered.app */;
+			productType = "com.apple.product-type.application";
+		};
+		82EE269D608FB81A88E4A231 /* TetheredTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AE5E8D9778C9DD8AFB64413D /* Build configuration list for PBXNativeTarget "TetheredTests" */;
+			buildPhases = (
+				2089806B02762A805F3CE6EA /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				61E4018D1BE29AB21C0510CF /* PBXTargetDependency */,
+			);
+			name = TetheredTests;
+			packageProductDependencies = (
+			);
+			productName = TetheredTests;
+			productReference = 3EA34109D5DAA4DB3F08A0E8 /* TetheredTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		ECF38C9742ACDD0828B695F6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1630;
+				TargetAttributes = {
+					1B18FC352474E78A0BAC5ECA = {
+						DevelopmentTeam = 8369PVW44Z;
+					};
+					82EE269D608FB81A88E4A231 = {
+						DevelopmentTeam = 8369PVW44Z;
+					};
+				};
+			};
+			buildConfigurationList = DD3382EB374AC2EC1A41DF34 /* Build configuration list for PBXProject "Tethered" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = FFE67A93ED84F70EEF71E799;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				048632707DF93C23987F9810 /* XCRemoteSwiftPackageReference "mobile_sensorbio_sdk_ios_binary" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 9751FB1758AC73DB37690ADF /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1B18FC352474E78A0BAC5ECA /* Tethered */,
+				82EE269D608FB81A88E4A231 /* TetheredTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		12D5C44B944CA320BFF533F8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E46D8C7ADD891C1D6AAFBDDD /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2089806B02762A805F3CE6EA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9AD4A75C69BBE1266B4E27FD /* ModelDecodingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8415E86BDA49798D67ED510B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				75B412FFB3FE2726756AE074 /* APIClient.swift in Sources */,
+				65FF55BAC649AF813115F129 /* ActivityView.swift in Sources */,
+				97C1843B24AA562F3197C369 /* AdminView.swift in Sources */,
+				86B919CDB954223573109F6C /* AppModel.swift in Sources */,
+				B1C2583FA996656027F33ABC /* BandManager.swift in Sources */,
+				C4D1728854F8729F4AC7D057 /* BandView.swift in Sources */,
+				E9DF40F571D323211D2BB069 /* ChatView.swift in Sources */,
+				65DB6BCB85BA4024BC4201CF /* Components.swift in Sources */,
+				B3199ACD00B2B68A3210E541 /* DashboardView.swift in Sources */,
+				E13E1FF649908A055FD4FCBB /* DateText.swift in Sources */,
+				45C56536B632C4039C50250D /* GroupDetailView.swift in Sources */,
+				63E1EFD6DB77C91F725976F7 /* GroupsView.swift in Sources */,
+				62500225C70783412F9DA369 /* Models.swift in Sources */,
+				89A6EDD9838F7DE49B7D337D /* RootView.swift in Sources */,
+				F8F73B174C9413170FF7245A /* SettingsView.swift in Sources */,
+				41EA2B9A4AB85EE744619C78 /* SignInView.swift in Sources */,
+				939A1D53C819293462FAC959 /* TetheredApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		61E4018D1BE29AB21C0510CF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1B18FC352474E78A0BAC5ECA /* Tethered */;
+			targetProxy = 5B016B9EF3F3B1C2CF467026 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0552833592678B4970589E1A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Tethered/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthnotoriety.tethered.app;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		20A8E15594F76D56E9973511 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthnotoriety.tethered.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Tethered.app/Tethered";
+			};
+			name = Release;
+		};
+		252569C00187F9D3740C1F8E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Tethered/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthnotoriety.tethered.app;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		2949A033AC1FFCDD57ABA639 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.arthnotoriety.tethered.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Tethered.app/Tethered";
+			};
+			name = Debug;
+		};
+		E66C4857DE50423F89B9FDCC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 8369PVW44Z;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		EEA587432592C0CB2434D812 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 8369PVW44Z;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4806F4128874D4A1948A0F51 /* Build configuration list for PBXNativeTarget "Tethered" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				252569C00187F9D3740C1F8E /* Debug */,
+				0552833592678B4970589E1A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AE5E8D9778C9DD8AFB64413D /* Build configuration list for PBXNativeTarget "TetheredTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2949A033AC1FFCDD57ABA639 /* Debug */,
+				20A8E15594F76D56E9973511 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DD3382EB374AC2EC1A41DF34 /* Build configuration list for PBXProject "Tethered" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EEA587432592C0CB2434D812 /* Debug */,
+				E66C4857DE50423F89B9FDCC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		048632707DF93C23987F9810 /* XCRemoteSwiftPackageReference "mobile_sensorbio_sdk_ios_binary" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/GetSensr-io/mobile_sensorbio_sdk_ios_binary.git";
+			requirement = {
+				kind = exactVersion;
+				version = 4.3.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7E850B980E62CB1A2847ECF2 /* SensorBioSDK */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 048632707DF93C23987F9810 /* XCRemoteSwiftPackageReference "mobile_sensorbio_sdk_ios_binary" */;
+			productName = SensorBioSDK;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = ECF38C9742ACDD0828B695F6 /* Project object */;
+}
