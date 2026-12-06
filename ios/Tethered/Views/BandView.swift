@@ -199,20 +199,14 @@ private struct LiveHeart: View {
 
 private struct PairingSheet: View {
     @EnvironmentObject private var band: BandManager
+    @StateObject private var scanner = BluetoothScanner()
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 switch band.pairingState {
-                case .scanning(let devices):
-                    ProgressView()
-                    Muted(devices.isEmpty ? "Keep the band close to your phone." : "Tap your band:")
-                    ForEach(devices, id: \.bleID) { d in
-                        Button { band.choose(d) } label: {
-                            Text(d.displayName).fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.bordered)
-                    }
+                case .scanning(let bands):
+                    NearbyDeviceList(bands: bands, scanner: scanner)
                 case .connecting(let d):
                     ProgressView()
                     Muted(d.displayName)
@@ -240,20 +234,98 @@ private struct PairingSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        .onAppear { scanner.start() }
+        .onDisappear { scanner.stop() }
+        .onChange(of: isScanning) { _, scanning in scanning ? scanner.start() : scanner.stop() }
     }
+
+    private var isScanning: Bool { if case .scanning = band.pairingState { return true } else { return false } }
 
     private var isPaired: Bool { if case .paired = band.pairingState { return true } else { return false } }
     private var isFailed: Bool { if case .failed = band.pairingState { return true } else { return false } }
 
     private var title: String {
         switch band.pairingState {
-        case .scanning: return "Looking for your band"
+        case .scanning: return "Choose your band"
         case .connecting: return "Connecting"
         case .awaitingConfirmation: return "Press the button on your band"
         case .paired: return "Band paired"
         case .failed: return "Pairing didn't work"
         case nil: return ""
         }
+    }
+}
+
+/// The Bluetooth device list, laid out like iOS Settings › Bluetooth: "My Devices" (already
+/// connected to this phone) and "Other Devices" (named devices nearby, in the order found).
+/// Bands the Sensor Bio SDK recognises are marked. Tapping one hands it to the SDK to pair.
+private struct NearbyDeviceList: View {
+    @EnvironmentObject private var band: BandManager
+    let bands: [SB_DiscoveredDevice]
+    @ObservedObject var scanner: BluetoothScanner
+
+    private struct Row: Identifiable {
+        let id: String
+        let name: String
+        let sdkBand: SB_DiscoveredDevice?
+    }
+
+    var body: some View {
+        let rows = self.rows
+        List {
+            if scanner.state == .unauthorized {
+                Text("Tethered isn't allowed to use Bluetooth. Turn it on in Settings › Privacy & Security › Bluetooth.")
+                    .foregroundStyle(Color.warn)
+            } else if scanner.state == .poweredOff {
+                Text("Bluetooth is off. Turn it on in Control Center.").foregroundStyle(Color.warn)
+            }
+            if !rows.mine.isEmpty {
+                Section("My Devices") {
+                    ForEach(rows.mine) { row($0, trailing: "Connected") }
+                }
+            }
+            Section {
+                ForEach(rows.other) { row($0, trailing: nil) }
+            } header: {
+                HStack(spacing: 6) {
+                    Text("Other Devices")
+                    ProgressView().controlSize(.mini)
+                }
+            } footer: {
+                Text("Hold your band close to the phone, then tap it.")
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private func row(_ r: Row, trailing: String?) -> some View {
+        Button {
+            if let d = r.sdkBand { band.choose(d) } else { band.choose(bluetoothID: r.id) }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.name).foregroundStyle(.primary)
+                    if r.sdkBand != nil { Text("Sensor Bio band").font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if let trailing { Text(trailing).foregroundStyle(.secondary) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Connected devices, then nearby ones in the order found. SDK bands the scan didn't see by
+    /// id or name go first in "Other Devices".
+    private var rows: (mine: [Row], other: [Row]) {
+        func sdkBand(for d: BluetoothScanner.Device) -> SB_DiscoveredDevice? {
+            bands.first { $0.bleID == d.id } ?? bands.first { !$0.name.isEmpty && $0.name == d.name }
+        }
+        let mine = scanner.connected.map { Row(id: $0.id, name: $0.name ?? "", sdkBand: sdkBand(for: $0)) }
+        let nearby = scanner.devices.map { Row(id: $0.id, name: $0.name ?? "", sdkBand: sdkBand(for: $0)) }
+        let shown = Set((mine + nearby).compactMap { $0.sdkBand?.bleID })
+        let unseen = bands.filter { !shown.contains($0.bleID) }.map { Row(id: $0.bleID, name: $0.displayName, sdkBand: $0) }
+        return (mine, unseen + nearby)
     }
 }

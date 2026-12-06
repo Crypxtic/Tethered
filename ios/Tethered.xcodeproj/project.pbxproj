@@ -37,6 +37,7 @@
 		A2455EE06D1821E8854B60A1 /* group_detail.json in Resources */ = {isa = PBXBuildFile; fileRef = 91D9BAC424AA07ECF4F34291 /* group_detail.json */; };
 		AD9B2C99C156258700AAA5C5 /* SensorBioSDK in Frameworks */ = {isa = PBXBuildFile; productRef = 7E850B980E62CB1A2847ECF2 /* SensorBioSDK */; };
 		B1C2583FA996656027F33ABC /* BandManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 387351C88076583B2035F3D7 /* BandManager.swift */; };
+		B7E1A0C2D3F4A5B6C7D8E9F0 /* BluetoothScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1A0C2D3F4A5B6C7D8E9F1 /* BluetoothScanner.swift */; };
 		B3199ACD00B2B68A3210E541 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A46FC2861BC66627EB60FC /* DashboardView.swift */; };
 		B340541F8F4ED2B3B84C01D9 /* messages.json in Resources */ = {isa = PBXBuildFile; fileRef = 7AD76BF0A38C5FA3D386AF8D /* messages.json */; };
 		B361F4225CB2D47D6E04626F /* groups.json in Resources */ = {isa = PBXBuildFile; fileRef = 2F429707E4F06FC18D1C2E9F /* groups.json */; };
@@ -69,6 +70,7 @@
 		2F429707E4F06FC18D1C2E9F /* groups.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = groups.json; sourceTree = "<group>"; };
 		30426C6A263F5CE32146ED87 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		387351C88076583B2035F3D7 /* BandManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandManager.swift; sourceTree = "<group>"; };
+		B7E1A0C2D3F4A5B6C7D8E9F1 /* BluetoothScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothScanner.swift; sourceTree = "<group>"; };
 		3A6EC089119426FBB188518B /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		3A8B7C4C09C6E6A5C1E7381B /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		3CF1734EEEF7D2AF84CE9EBD /* YouView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouView.swift; sourceTree = "<group>"; };
@@ -143,6 +145,7 @@
 			isa = PBXGroup;
 			children = (
 				387351C88076583B2035F3D7 /* BandManager.swift */,
+				B7E1A0C2D3F4A5B6C7D8E9F1 /* BluetoothScanner.swift */,
 			);
 			path = Band;
 			sourceTree = "<group>";
@@ -373,6 +376,7 @@
 				97C1843B24AA562F3197C369 /* AdminView.swift in Sources */,
 				86B919CDB954223573109F6C /* AppModel.swift in Sources */,
 				B1C2583FA996656027F33ABC /* BandManager.swift in Sources */,
+				B7E1A0C2D3F4A5B6C7D8E9F0 /* BluetoothScanner.swift in Sources */,
 				C4D1728854F8729F4AC7D057 /* BandView.swift in Sources */,
 				65DB6BCB85BA4024BC4201CF /* Components.swift in Sources */,
 				B3199ACD00B2B68A3210E541 /* DashboardView.swift in Sources */,

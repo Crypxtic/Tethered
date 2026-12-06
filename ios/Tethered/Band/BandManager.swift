@@ -146,6 +146,14 @@ final class BandManager: ObservableObject {
         sensorBio.selectDevice(device.bleID)
     }
 
+    /// Picks a device from the full Bluetooth list by its iOS Bluetooth id, for a band the SDK's
+    /// scan hasn't listed. If the SDK doesn't accept it as a band, pairing ends in `.failed` and
+    /// the sheet says so.
+    func choose(bluetoothID id: String) {
+        lastError = nil
+        sensorBio.selectDevice(id)
+    }
+
     /// Cancels an open transaction, or dismisses a terminal `.paired` / `.failed` state.
     func finishPairing() {
         sensorBio.endPairing()
@@ -209,5 +217,5 @@ final class BandManager: ObservableObject {
 // if the SDK names them differently, fix them here.
 extension SB_DiscoveredDevice {
     var bleID: String { id }
-    var displayName: String { name ?? "Sensor Bio band" }
+    var displayName: String { name.isEmpty ? "Sensor Bio band" : name }
 }
